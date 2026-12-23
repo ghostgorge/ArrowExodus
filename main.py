@@ -1465,7 +1465,9 @@ class App:
             for ev in pygame.event.get():
                 if ev.type == pygame.QUIT:
                     self.quit()
-                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F11:
+                elif ANDROID and ev.type == pygame.VIDEORESIZE:
+                    pass            # 画布大小固定，缩放归显卡管；这时重建窗口会崩
+                elif ev.type == pygame.KEYDOWN and ev.key == pygame.K_F11 and not ANDROID:
                     self.save.st["fullscreen"] = not self.save.st.get("fullscreen")
                     self.apply_display()
                 elif ev.type == pygame.VIDEORESIZE:

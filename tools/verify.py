@@ -243,6 +243,40 @@ def touch(app):
     app.apply_display()
 
 
+def android():
+    """安卓主循环：系统发来的尺寸变化、切后台、切回来，都不能让游戏重建窗口或崩掉。"""
+    ev, keep = pygame.event.Event, (G.ANDROID, pygame.display.set_mode)
+    G.ANDROID, calls = True, []
+    try:
+        app = G.App()
+        size = app.window.get_size()
+        pygame.display.set_mode = lambda *a, **k: calls.append(a)
+        todo = [ev(pygame.VIDEORESIZE, size=(2340, 1080), w=2340, h=1080),
+                ev(pygame.APP_WILLENTERBACKGROUND), ev(pygame.APP_DIDENTERBACKGROUND),
+                ev(pygame.APP_WILLENTERFOREGROUND), ev(pygame.APP_DIDENTERFOREGROUND),
+                ev(pygame.VIDEORESIZE, size=(1080, 2340), w=1080, h=2340),
+                ev(pygame.WINDOWFOCUSLOST), ev(pygame.WINDOWFOCUSGAINED),
+                ev(pygame.KEYDOWN, key=pygame.K_F11, mod=0, unicode="")]
+        seen = len(todo)
+        tick = app.scene.update
+
+        def step(dt):
+            tick(dt)
+            if todo:
+                pygame.event.post(todo.pop(0))
+            else:
+                app.running = False
+        app.scene.update = step
+        app.run()
+        ok = not calls and not todo
+    finally:
+        G.ANDROID, pygame.display.set_mode = keep
+    pygame.init()
+    pygame.display.set_mode((64, 64))
+    G.W.init_fonts("")
+    check("安卓：转屏、切后台再回来都不重建窗口", ok, (size, seen, calls))
+
+
 def scenes():
     app = G.App()
     surf, slow = app.canvas, 0
@@ -320,7 +354,7 @@ def scenes():
 
 def main():
     # 可以只跑其中几项：python tools/verify.py climb words
-    parts = (rules, levels, puzzles, climb, helpers, saves, words, scenes)
+    parts = (rules, levels, puzzles, climb, helpers, saves, words, android, scenes)
     for part in parts:
         if not sys.argv[1:] or part.__name__ in sys.argv[1:]:
             part()
