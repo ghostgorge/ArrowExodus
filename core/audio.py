@@ -70,6 +70,18 @@ class Audio:
         n = int(RATE * 0.16)
         s = _osc(lambda t: 520 + 780 * np.minimum(1, t / 0.10), n, "sine") * _env(n, 0.004, 0.15)
         self.sounds["fly"] = self._mk(s, 0.26)
+        # 每送走一支箭升一级的五声音阶（宫商角徵羽，跨两个八度）
+        n = int(RATE * 0.24)
+        for i, semi in enumerate((0, 2, 4, 7, 9, 12, 14, 16, 19, 21)):
+            f = 523.25 * 2 ** (semi / 12.0)
+            s = (_osc(f, n, "sine") + _osc(f * 2, n, "sine") * 0.25) \
+                * _env(n, 0.003, 0.22)
+            self.sounds["fly%d" % i] = self._mk(s, 0.20)
+        # 拨转：两声棘轮
+        k = int(RATE * 0.05)
+        s = np.concatenate([_osc(f, k, "tri") * _env(k, 0.002, 0.045)
+                            for f in (620, 930)])
+        self.sounds["turn"] = self._mk(s, 0.24)
         # 撞碎裂墙
         n = int(RATE * 0.30)
         s = (_lp(rng.uniform(-1, 1, n).astype(np.float32), 26) * 1.8

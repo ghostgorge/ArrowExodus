@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""关卡生成器。
+"""读盘关生成器（谜局在 tools/design_levels.py）。
 
 核心手法是**逆序构造**，可解性是造出来的，不靠碰运气：
 
@@ -19,6 +19,8 @@
     一轮里放两支：各自的出路都要在"对方也在场"的前提下通畅。
     它们在游戏里同时发射，互相挡路的关系正好成立。
 """
+import time
+
 from . import settings as S
 from .board import Level
 from . import solver as SV
@@ -234,6 +236,78 @@ def gen_one(rng, spec):
     return level, sol
 
 
+def analyze_flow(level, node_cap=6000, budget_s=1.2, trap_samples=6, move_samples=4):
+    """读盘关的难度评分：自由率越低、出路越长越难。
+
+    陷阱率只做**抽样**：在解上均匀取几个状态，每个状态再抽查几个合法走法。
+    全量统计（每一步 × 每个走法各跑一次求解）在 9x9/40 箭的盘面上要几十秒，
+    离线烘焙 80 关根本跑不完，而抽样对"排难度序"这个用途已经足够。
+    """
+    t0 = time.time()
+    st0 = level.start_state()
+    sol, _, to = SV.solve(level, st0, node_cap=node_cap * 3, deadline=t0 + budget_s * 2)
+    if sol is None:
+        return None
+    conf = SV.is_confluent(level)
+    st = st0
+    free_ratios = []
+    traps = []
+    path_lens = []
+    choices = []
+    n_steps = len(sol)
+    probe_at = set()
+    if not conf and n_steps:
+        stride = max(1, n_steps // max(1, trap_samples))
+        probe_at = set(range(0, n_steps, stride))
+    cache = {}
+    for i, (c, r) in enumerate(sol):
+        arrows = len(st[0])
+        legal = level.legal_moves(st)
+        if arrows:
+            free_ratios.append(len(legal) / float(arrows))
+        choices.append(len(legal))
+        for a in st[0][:12]:
+            info = level.probe(st, a[0], a[1])
+            if info["ok"]:
+                path_lens.append(len(info["path"]))
+        if i in probe_at and legal and time.time() - t0 < budget_s:
+            picks = legal[:move_samples]
+            safe = 0
+            for mv in picks:
+                nxt, _ = level.apply(st, mv[0], mv[1])
+                key = nxt
+                if key in cache:
+                    r2 = cache[key]
+                else:
+                    r2 = SV.solvable(level, nxt, node_cap=node_cap,
+                                  deadline=t0 + budget_s)
+                    cache[key] = r2
+                if r2 is not False:
+                    safe += 1
+            traps.append(1.0 - safe / float(len(picks)))
+        st, _ = level.apply(st, c, r)
+
+    def avg(xs, dv=0.0):
+        return sum(xs) / float(len(xs)) if xs else dv
+
+    n = len(level.start_arrows)
+    stats = {
+        "arrows": n,
+        "sol_len": len(sol),
+        "free_ratio": round(avg(free_ratios, 1.0), 3),
+        "trap_ratio": round(avg(traps, 0.0), 3),
+        "avg_path": round(avg(path_lens, 1.0), 2),
+        "min_choice": min(choices) if choices else 0,
+        "confluent": conf,
+    }
+    stats["score"] = round(
+        26.0 * (1.0 - stats["free_ratio"])
+        + 46.0 * stats["trap_ratio"]
+        + 1.05 * min(n, 30)
+        + 1.7 * min(stats["avg_path"], 12.0), 2)
+    return stats, sol
+
+
 def gen_pool(rng, spec, size, analyze_budget=2.0, node_cap=15000):
     """造一批候选并评难度，按难度分升序返回 [(score, level, sol, stats)]。"""
     out = []
@@ -243,7 +317,7 @@ def gen_pool(rng, spec, size, analyze_budget=2.0, node_cap=15000):
         level, sol = gen_one(rng, spec)
         if level is None:
             continue
-        got = SV.analyze(level, node_cap=node_cap, budget_s=analyze_budget)
+        got = analyze_flow(level, node_cap=node_cap, budget_s=analyze_budget)
         if got is None:
             continue
         stats, real_sol = got

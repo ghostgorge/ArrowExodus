@@ -1,7 +1,11 @@
 # -*- coding: utf-8 -*-
-"""离线生成全部 80 关并写入 core/levels.py。
+"""离线生成读盘关（每章前四关）并写入 core/levels.py。谜局见 design_levels.py。
 
-用法： python tools/gen_levels.py [seed]
+用法：
+    python tools/gen_levels.py [seed] [--ch=1-10]    # 逐章生成，结果进缓存
+    python tools/gen_levels.py [seed] --assemble     # 从缓存写入 core/levels.py
+
+每章按八档难度生成，只取较易的前四档。
 
 每一关都必须通过：
     1. 逆序构造 —— 可解性由构造保证
@@ -170,20 +174,19 @@ def do_assemble(seed):
         # 挂一个永远够用的步数上限只会误导玩家，直接取消。
         if S.MECHANIC_STEP not in d["mech"]:
             d["limit"] = 0
+    out = [d for d in out if d["index"] <= S.FLOW_PER_CHAPTER]
     path = os.path.join(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__))), "core", "levels.py")
+    with open(path, encoding="utf-8") as f:
+        src = f.read()
+    head = src[:src.index("SEED = ")]
+    tail = src[src.index("]\n\nLEVELS = "):]
     with open(path, "w", encoding="utf-8") as f:
-        f.write("# -*- coding: utf-8 -*-\n")
-        f.write('"""自动生成的关卡数据 —— 不要手改。\n\n')
-        f.write("由 tools/gen_levels.py 生成（seed=%d）。\n" % seed)
-        f.write("每关都经过求解器验收：解可重放通关，难度分沿曲线递增。\n")
-        f.write('"""\n\n')
-        f.write("SEED = %d\n\n" % seed)
-        f.write("LEVELS = [\n")
+        f.write(head + "SEED = %d\n\nFLOW = [\n" % seed)
         for d in out:
             f.write("    %r,\n" % (d,))
-        f.write("]\n")
-    print("\n写入 %s，共 %d 关" % (path, len(out)))
+        f.write(tail)
+    print("\n写入 %s，共 %d 关读盘" % (path, len(out)))
     bad = 0
     for d in out:
         lv = Level.from_dict(d)

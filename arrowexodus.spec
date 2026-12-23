@@ -15,8 +15,8 @@ a = Analysis(
     binaries=[],
     datas=[],
     hiddenimports=[
-        'core', 'core.settings', 'core.board', 'core.levels', 'core.solver',
-        'core.levelgen', 'core.audio', 'core.save',
+        'core', 'core.settings', 'core.board', 'core.levels', 'core.puzzles',
+        'core.solver', 'core.audio', 'core.save',
         'ui', 'ui.widgets', 'ui.render', 'pygame', 'numpy',
     ],
     hookspath=[],
