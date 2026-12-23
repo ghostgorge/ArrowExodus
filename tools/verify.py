@@ -247,6 +247,7 @@ def android():
     """安卓主循环：系统发来的尺寸变化、切后台、切回来，都不能让游戏重建窗口或崩掉。"""
     ev, keep = pygame.event.Event, (G.ANDROID, pygame.display.set_mode)
     G.ANDROID, calls = True, []
+    pygame.quit()                       # 手机上窗口是从零开的；普通窗口不能半路换成 SCALED
     try:
         app = G.App()
         size = app.window.get_size()
