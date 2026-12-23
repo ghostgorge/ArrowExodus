@@ -312,6 +312,7 @@ class Game:
     def __init__(self, level, hearts=None, limit=None):
         self.level = level
         self.stack = [level.start_state()]
+        self.log = []           # 走过的每一步，与 stack 对齐
         self.mistakes = 0
         self.hints = 0
         self.undos = 0
@@ -347,6 +348,7 @@ class Game:
             self.mistakes += 1
             return False, info
         self.stack.append(new)
+        self.log.append((c, r))
         return True, info
 
     def turn(self, c, r):
@@ -354,6 +356,7 @@ class Game:
         if new is None:
             return False
         self.stack.append(new)
+        self.log.append((c, r, 1))
         return True
 
     def play(self, mv):
@@ -363,6 +366,7 @@ class Game:
         if len(self.stack) <= 1:
             return False
         self.stack.pop()
+        self.log.pop()
         self.undos += 1
         return True
 
@@ -371,6 +375,7 @@ class Game:
         if not 0 <= index < len(self.stack) - 1:
             return False
         del self.stack[index + 1:]
+        del self.log[index:]
         self.undos += 1
         return True
 

@@ -51,6 +51,10 @@ class Audio:
         except Exception:
             pass
 
+    def pause(self, on):
+        if self.ok:
+            pygame.mixer.pause() if on else pygame.mixer.unpause()
+
     def set_volumes(self, sfx, music):
         self.sfx_vol, self.music_vol = sfx, music
         if self.music is None:

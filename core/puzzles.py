@@ -9,6 +9,7 @@
         @        旋转箭        a b c d   双生箭（同字母成对）
 
 sol 是一条官方解：每个走法写 "列,行"，拨转在前面加 T。
+带 aha 的是奇局：ask 是不剧透的点拨，aha 是通关后揭晓的道理，key 是解里最关键的第几步。
 改完盘面跑 python tools/verify.py，会重新求解并检查无脑打法是否全灭。
 """
 from . import settings as S
@@ -76,7 +77,7 @@ def format_sol(sol):
 PUZZLES = []
 
 
-def _add(lid, name, board, sol, turns=0, tip=None):
+def _add(lid, name, board, sol, turns=0, tip=None, ask=None, aha=None, key=""):
     from .board import Level
     w, h, rows, arrows = parse_board(board)
     ch = S.CHAPTERS[(lid - 1) // 8]
@@ -86,6 +87,8 @@ def _add(lid, name, board, sol, turns=0, tip=None):
          "sol": parse_sol(sol)}
     if tip:
         d["tip"] = tip
+    if aha:                     # 奇局：ask 点拨，aha 道理，key 关键步（官方解的第几步）
+        d.update(ask=ask, aha=aha, key=[int(k) - 1 for k in key.split()])
     d["par"] = len(d["sol"])
     d["mech"] = sorted(Level.from_dict(d).mechanics())
     PUZZLES.append(d)

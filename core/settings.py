@@ -10,7 +10,7 @@
 
 GAME_NAME_ZH = "离阵"
 GAME_NAME_EN = "Arrow Exodus"
-VERSION = "1.5.0"
+VERSION = "5.0.0"
 
 FPS = 60
 SCREEN_W = 1152
@@ -107,10 +107,11 @@ TRAP_MECHS = (MECHANIC_CRACK, MECHANIC_STEP, MECHANIC_SPIN,
               MECHANIC_SWITCH, MECHANIC_TURN)
 
 # ---------------------------------------------------------------- 章节
-# 每章八关：前四关"读盘"（箭多，考眼力），后四关"谜局"（箭少，考顺序）
+# 每章八关：前四关"读盘"（箭多，考眼力），后四关"谜局"（箭少，考顺序），
+# 其中第八关是"奇局"：靠一个念头才能过。第十一章八关全是奇局。
 FLOW_PER_CHAPTER = 4
 
-# sky = (天顶, 半空, 地平线)。十章从破晓走到归墟，天色就是进度条。
+# sky = (天顶, 半空, 地平线)。十一章从破晓走到雷雨，天色就是进度条。
 CHAPTERS = [
     {"id": 1, "name": ("初识箭阵", "First Flight"), "mech": [MECHANIC_PLAIN, MECHANIC_TURN],
      "levels": 8, "req_star": 0, "hearts": 5, "slack": 8,
@@ -142,11 +143,15 @@ CHAPTERS = [
     {"id": 10, "name": ("万象归墟", "The Vortex"), "mech": ["all"],
      "levels": 8, "req_star": 112, "hearts": 3, "slack": 1,
      "sky": ((8, 8, 20), (36, 20, 56), (156, 54, 86))},
+    {"id": 11, "name": ("电光石火", "Lightning"), "mech": ["all"],
+     "levels": 8, "req_star": 126, "hearts": 4, "slack": 0,
+     "sky": ((10, 12, 26), (30, 44, 82), (96, 132, 190))},
 ]
 TOTAL_LEVELS = sum(c["levels"] for c in CHAPTERS)
 
 HEARTS = 5              # 每关误点次数上限
-HINT_COST = 1           # 提示：点亮一步安全的走法
+# 提示分三级，一级比一级说得透：点拨（方向，免费）→ 说破（道理）→ 走一步（答案）
+HINT_COST = (0, 1, 1)
 SCAN_COST = 3           # 扫描：点亮所有能飞的箭（只在读盘关有用）
 REWIND_COST = 2         # 回到岔路口：退回最后一个还有救的局面
 
@@ -176,6 +181,7 @@ PAL = {
     "twin": ((255, 206, 104), (120, 214, 255), (255, 150, 200), (160, 236, 140)),
     "path_ok": (130, 238, 192),
     "path_bad": (255, 112, 124),
+    "bolt": (150, 214, 255),
 }
 
 # 四个方向各一色，既好看也帮助辨认

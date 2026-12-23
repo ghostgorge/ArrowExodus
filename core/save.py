@@ -13,13 +13,13 @@ from .device import save_dir
 
 
 DEFAULT = {
-    "version": 2,
+    "version": 3,
     "stars": {},            # {"12": 3}
     "dust": 12,             # 星尘：提示与扫描的消耗品
     "settings": {"sfx": 0.6, "music": 0.3, "assist": False,
                  "fullscreen": False, "lang_force": ""},
     "flawless": {},         # 零误点、零提示、零撤销通关过的关
-    "fresh": [],            # 旧存档里通过、但在 1.5 重做了的关，选关时标"新关"
+    "fresh": [],            # 旧存档里通过、但后来重做了的关，选关时标"新关"
     "stats": {"plays": 0, "cleared": 0, "mistakes": 0, "hints": 0, "perfect": 0},
 }
 
@@ -35,15 +35,15 @@ class Save:
             with open(self.path, "r", encoding="utf-8") as f:
                 old = json.load(f)
             self._merge(self.data, old)
-            if old.get("version", 1) < 2:
+            if old.get("version", 1) < 3:
                 self._upgrade()
         except Exception:
             pass
 
     def _upgrade(self):
-        """1.0 -> 1.5：每章后四关换成了新谜局。星数保留（否则已解锁的章节会锁回去），
+        """每章后四关换成了新谜局。星数保留（否则已解锁的章节会锁回去），
         只标成"新关"提醒玩家值得再来一次。"""
-        self.data["version"] = 2
+        self.data["version"] = 3
         self.data["fresh"] = [
             int(k) for k, v in self.data["stars"].items()
             if v and (int(k) - 1) % 8 >= S.FLOW_PER_CHAPTER]

@@ -16,7 +16,8 @@ for a in ${ARCHS:-arm64-v8a armeabi-v7a x86_64}; do args+=(--arch "$a"); done
 mkdir -p dist
 p4a apk --private "$app" --package org.ghostgorge.arrowexodus \
     --name "离阵" --version "$version" --bootstrap sdl2 --dist-name arrowexodus \
-    --requirements python3,pygame --local-recipes "$PWD/android/recipes" \
+    --requirements python3,pygame,pyjnius --permission android.permission.VIBRATE \
+    --local-recipes "$PWD/android/recipes" \
     --orientation landscape --orientation landscape-reverse \
     --manifest-orientation sensorLandscape \
     --icon "$PWD/android/icon.png" --presplash "$PWD/android/presplash.png" \

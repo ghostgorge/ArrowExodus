@@ -10,7 +10,7 @@ import math
 import pygame
 
 from core import settings as S
-from core.device import asset
+from core.device import TOUCH, asset
 
 SS = 4                      # 超采样倍数
 
@@ -41,6 +41,8 @@ def T(zh, en):
 
 
 def font(size, bold=False):
+    if TOUCH and size < 20:         # 手机屏小，小字一律放大一档
+        size = min(20, size + 2)
     key = (size, bold)
     f = _FONTS.get(key)
     if f is None:
@@ -341,7 +343,7 @@ class Button(Widget):
             panel(surf, r, fill, ring or (S.PAL["gold"] if self.active
                                           else S.PAL["line"]),
                   radius=12, width=2 if (ring or self.active) else 1)
-        side = bool(self.key_label or self.cost)
+        side = bool((self.key_label and not TOUCH) or self.cost)
         x = r.x + 18
         if self.icon:
             self.icon(surf, r.x + 14 + self.icon_w // 2, r.centery, 10,
@@ -353,7 +355,7 @@ class Button(Widget):
             text(surf, self.label, r.center, self.size, ink, center=True,
                  bold=self.style == "primary")
         rx = r.right - 12
-        if self.key_label:
+        if self.key_label and not TOUCH:
             keycap(surf, self.key_label, rx, r.centery)
             rx -= max(24, font(14).size(self.key_label)[0] + 14) + 10
         if self.cost:
@@ -568,6 +570,9 @@ class Menu:
                     return True
         elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1:
             self.dragging = None
+            if TOUCH:                       # 手指抬起就没有"悬停"了
+                for w in self.widgets:
+                    w.hover = False
         elif ev.type == pygame.MOUSEWHEEL:
             cur = self.current
             if cur is not None and cur.hover and cur.wheel(app, ev.y):

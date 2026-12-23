@@ -59,6 +59,33 @@ def sky(ch):
     return img
 
 
+_BACK = [None]
+
+
+def backdrop(surf, ch):
+    """整页铺天色，并记住这一页用的是哪张，宽屏两侧要接着铺。"""
+    _BACK[0] = ch
+    surf.blit(sky(ch), (0, 0))
+
+
+def draw_sides(whole, side, veil=0):
+    """版面两侧用同一张天空的镜像接上，山线是连续的。"""
+    ch = _BACK[0]
+    if ch is None:
+        return
+    key = (ch["id"], "sides", side)
+    pair = _SKIES.get(key)
+    if pair is None:
+        img = sky(ch)
+        pair = _SKIES[key] = [pygame.transform.flip(
+            img.subsurface((x, 0, side, S.SCREEN_H)), True, False).convert()
+            for x in (0, S.SCREEN_W - side)]
+    for img, x in zip(pair, (0, whole.get_width() - side)):
+        whole.blit(img, (x, 0))
+        if veil:
+            W.panel(whole, (x, 0, side, S.SCREEN_H), (8, 10, 20), radius=0, alpha=veil)
+
+
 def sky_card(ch, size, dimmed=False):
     """章节卡片里的那一小条天色。"""
     key = (ch["id"], size, dimmed)
@@ -578,7 +605,7 @@ class Stage:
                 self.fx.ring(x, y, S.PAL["dim"], 12, 90)
 
     # ---------------------------------------------------------------- 绘制
-    def draw(self, surf, hover=None, preview=(), highlight=(), ghost=False):
+    def draw(self, surf, hover=None, preview=(), highlight=(), ghost=False, danger=()):
         lv, view, tile, st = self.level, self.view, self.view.tile, self.st
         view.draw_plate(surf)
         arrows = {(a[0], a[1]): a for a in st[0]}
@@ -602,6 +629,9 @@ class Stage:
             self._draw_preview(surf, info)
         moving = {f.path[-1][:2] for f in self.flights
                   if f.res == "stop" and f.path}
+        for cell in danger:
+            W.panel(surf, view.rect(*cell).inflate(-4, -4), S.PAL["red"], S.PAL["red"],
+                    radius=int(tile * .14), alpha=70)
         for cell in highlight:
             pulse = 2 + int(2 + 2 * math.sin(self.t * 7))
             W.panel(surf, view.rect(*cell).inflate(-4, -4), S.PAL["cell_hi"],
@@ -678,3 +708,124 @@ class Stage:
             elif p["res"] in ("crack", "hole"):
                 W.panel(surf, view.rect(p["end"][0], p["end"][1]).inflate(-4, -4),
                         col, col, radius=int(tile * .14), alpha=50)
+
+
+# ====================================================================== 电光
+def bolt(surf, pts, rng, power=1.0, jag=7.0, col=None):
+    """一道闪电：沿折线抖动，外层蓝光、内层白芯。每次调用形状都不同，所以会"噼啪"。"""
+    col = col or S.PAL["bolt"]
+    line = []
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        dist = math.hypot(x1 - x0, y1 - y0)
+        n = max(1, int(dist / 15))
+        ux, uy = (x1 - x0) / (dist or 1), (y1 - y0) / (dist or 1)
+        for i in range(n):
+            f = i / float(n)
+            off = 0 if i == 0 else rng.uniform(-jag, jag)
+            line.append((x0 + (x1 - x0) * f - uy * off, y0 + (y1 - y0) * f + ux * off))
+    line.append(pts[-1])
+    if len(line) < 2:
+        return
+    for w, c in ((9, shade(col, .32)), (5, shade(col, .75)), (2, (255, 255, 255))):
+        pygame.draw.lines(surf, mix(S.PAL["plate"], c, min(1.0, power)), False, line,
+                          max(1, round(w * power)))
+    if power > .7:                                      # 分叉的小火花
+        for _ in range(max(1, len(line) // 9)):
+            x, y = rng.choice(line)
+            a = rng.uniform(0, math.tau)
+            r = rng.uniform(9, 24)
+            pygame.draw.lines(surf, col, False, [
+                (x, y), (x + math.cos(a) * r * .5 + rng.uniform(-4, 4),
+                         y + math.sin(a) * r * .5 + rng.uniform(-4, 4)),
+                (x + math.cos(a) * r, y + math.sin(a) * r)], 1)
+
+
+class Replay:
+    """通关后把整条思路在一两秒里重放一遍：每支箭的轨迹依次通电，
+    走到关键的那一步停一下，最后全部一起亮。"""
+    HOLD = 0.62
+
+    def __init__(self, stage, moves, keys=()):
+        self.view, self.fx = stage.view, stage.fx
+        self.rng = random.Random(1)
+        lv, st = stage.level, stage.level.start_state()
+        self.runs = []                      # [(若干段折线, 是不是关键步)]
+        gap = min(0.17, 1.7 / max(1, len(moves)))
+        self.at, t = [], 0.12
+        for i, mv in enumerate(moves):
+            segs = []
+            if len(mv) == 3:
+                x, y = self.view.center(mv[0], mv[1])
+                r = self.view.tile * .42
+                segs.append([(x + r * math.cos(a * math.tau / 8),
+                              y + r * math.sin(a * math.tau / 8)) for a in range(9)])
+                st = lv.turn(st, mv[0], mv[1])
+            else:
+                st, info = lv.apply(st, mv[0], mv[1])
+                for part in info["parts"]:
+                    segs += self._segments(part)
+            self.at.append(t)
+            key = i in keys
+            self.runs.append((segs, key))
+            t += gap + (self.HOLD if key else 0)
+        self.end = t + 0.1                  # 从这一刻起全体齐亮
+        self.t = 0.0
+        self.seen = 0
+        self.lit = False
+
+    def _segments(self, part):
+        a = part["arrow"]
+        run, prev, last, out = [self.view.center(a[0], a[1])], (a[0], a[1]), a[2], []
+        for (c, r, d) in part["path"]:
+            if abs(c - prev[0]) + abs(r - prev[1]) > 1:
+                out.append(run)
+                run = []
+            run.append(self.view.center(c, r))
+            prev, last = (c, r), d
+        if part["res"] == "exit":
+            dx, dy = S.DELTA[last]
+            run.append(self.view.center(prev[0] + dx * 1.1, prev[1] + dy * 1.1))
+        out.append(run)
+        return [r for r in out if len(r) > 1]
+
+    @property
+    def done(self):
+        return self.t > self.end + 0.55
+
+    @property
+    def glare(self):
+        """齐亮瞬间的白光，0~1。"""
+        return max(0.0, 1 - (self.t - self.end) * 3.2) if self.lit else 0.0
+
+    def update(self, dt):
+        """推进并返回这一帧新发生的事：'step' / 'key' / 'flash'。"""
+        self.t += dt
+        out = []
+        while self.seen < len(self.runs) and self.t >= self.at[self.seen]:
+            segs, key = self.runs[self.seen]
+            out.append("key" if key else "step")
+            if key:
+                for seg in segs:
+                    self.fx.ring(*seg[0], S.PAL["gold"], 20, 220)
+            self.seen += 1
+        if not self.lit and self.t >= self.end:
+            self.lit = True
+            out.append("flash")
+        return out
+
+    def draw(self, surf):
+        fade = max(0.0, 1 - (self.t - self.end) / .55) if self.lit else 1.0
+        for i, (segs, key) in enumerate(self.runs[:self.seen]):
+            age = self.t - self.at[i]
+            hot = self.lit or age < (self.HOLD if key else .16)
+            power = (1.25 if key else 1.0) if hot else .42
+            col = S.PAL["gold"] if key else None
+            for seg in segs:
+                bolt(surf, seg, self.rng, power * fade, 8.0 if hot else 3.0, col)
+
+
+def flash(surf, k):
+    """整屏泛白。k 0~1。"""
+    if k > 0.02:
+        v = int(96 * k)
+        surf.fill((v, v, min(255, v + 18)), special_flags=pygame.BLEND_RGB_ADD)

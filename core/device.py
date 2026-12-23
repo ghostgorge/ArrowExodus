@@ -22,3 +22,21 @@ def save_dir():
         return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"),
                             "ArrowExodus")
     return os.path.join(os.path.expanduser("~"), ".arrowexodus")
+
+
+_VIBRATOR = None
+
+
+def buzz(ms):
+    """手机震一下。桌面上什么都不做；拿不到震动器也不影响游戏。"""
+    global _VIBRATOR
+    if not ANDROID or _VIBRATOR is False:
+        return
+    try:
+        if _VIBRATOR is None:
+            from jnius import autoclass
+            act = autoclass("org.kivy.android.PythonActivity").mActivity
+            _VIBRATOR = act.getSystemService("vibrator")
+        _VIBRATOR.vibrate(int(ms))
+    except Exception:
+        _VIBRATOR = False

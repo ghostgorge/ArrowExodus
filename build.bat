@@ -23,11 +23,11 @@ if errorlevel 1 goto NOPYTHON
 echo.
 
 echo [2/4] Installing dependencies ...
-python -m pip install pygame numpy pyinstaller
+python -m pip install pygame pyinstaller
 if errorlevel 1 goto PIPFAIL
 echo.
 
-echo [3/4] Running self test (verifies all 80 levels) ...
+echo [3/4] Running self test (verifies all 88 levels) ...
 python main.py --selftest
 if errorlevel 1 goto TESTFAIL
 echo.

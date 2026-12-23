@@ -2,6 +2,6 @@
 setlocal
 title Arrow Exodus
 cd /d "%~dp0"
-python -m pip install pygame numpy -q
+python -m pip install pygame -q
 python main.py
 if errorlevel 1 pause

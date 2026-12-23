@@ -8,6 +8,7 @@ import math
 import os
 import random
 import sys
+import time
 
 import pygame
 
@@ -18,7 +19,8 @@ try:
     from core.audio import Audio              # noqa: E402
     from core.board import Level, Game        # noqa: E402
     from core.levels import LEVELS            # noqa: E402
-    from core.save import Save, save_dir      # noqa: E402
+    from core.device import TOUCH, ANDROID, buzz, save_dir    # noqa: E402
+    from core.save import Save                # noqa: E402
     from core import solver as SV             # noqa: E402
     from ui import widgets as W               # noqa: E402
     from ui import render as R                # noqa: E402
@@ -57,6 +59,9 @@ def _dpi_aware():
 
 # ====================================================================== 场景基类
 class Scene:
+    glare = 0.0             # 整屏泛白的程度，App 负责画（连版面两侧的天空一起）
+    veil = 0                # 弹窗时压暗背景的程度，两侧天空要跟着暗
+
     def __init__(self, app):
         self.app = app
         self.t = 0.0
@@ -98,6 +103,17 @@ def star_total(surf, app, right=1112, cy=50):
     W.star(surf, r.x - 16, cy, 10, S.PAL["gold"])
 
 
+def how(zh, en):
+    """讲操作的句子：触屏上没有右键，换成对应的说法。"""
+    s = W.T(zh, en)
+    if TOUCH:
+        for a, b in (("右键一支箭", "点“拨转”，再点一支箭"), ("右键一支", "点“拨转”再点一支"),
+                     ("Right-click an arrow", "Press Turn, then tap an arrow"),
+                     ("Right-click one", "Press Turn, then tap one")):
+            s = s.replace(a, b)
+    return s
+
+
 def is_puzzle(d):
     return d.get("kind") == "puzzle"
 
@@ -121,7 +137,7 @@ class TitleScene(Scene):
     def __init__(self, app):
         super().__init__(app)
         self.pool = [d for d in LEVELS if is_puzzle(d) and d["w"] <= 7
-                     and not d.get("turns")] or LEVELS[:4]
+                     and not d.get("turns") and not d.get("aha")] or LEVELS[:4]
         self.rng = random.Random()
         self._load()
         self._menu()
@@ -142,6 +158,8 @@ class TitleScene(Scene):
                         (W.T("机关图鉴", "Codex"), lambda: app.push(CodexScene(app))),
                         (W.T("设置", "Settings"), lambda: app.push(SettingsScene(app))),
                         (W.T("退出", "Quit"), app.quit)):
+            if TOUCH and fn == app.quit:        # 手机上按返回键就是退出
+                continue
             self.menu.add(W.Button((x, y, 300, 44), lab, fn, style="ghost", size=19))
             y += 54
 
@@ -157,7 +175,7 @@ class TitleScene(Scene):
     def update(self, dt):
         super().update(dt)
         self.stage.update(dt)
-        n = int(self.t / 0.4)               # 趁停在标题页，分批把十张天色图画好，
+        n = int(self.t / 0.4)               # 趁停在标题页，分批把天色图都画好，
         if 0 < n <= len(S.CHAPTERS):        # 免得第一次进章节页时卡一下
             R.sky(S.CHAPTERS[n - 1])
         self.wait -= dt
@@ -176,8 +194,8 @@ class TitleScene(Scene):
         self.menu.handle(self.app, ev)
 
     def draw(self, surf):
-        ch = chapter_of(self.goal["chapter"] if self.goal else 10)
-        surf.blit(R.sky(ch), (0, 0))
+        ch = chapter_of(self.goal["chapter"] if self.goal else S.CHAPTERS[-1]["id"])
+        R.backdrop(surf, ch)
         self.stage.draw(surf)
         W.text(surf, W.T(S.GAME_NAME_ZH, "Exodus"), (72, 116), 116 if W.has_cjk() else 88,
                S.PAL["ink"], bold=True)
@@ -263,6 +281,41 @@ class ChapterCard(W.Widget):
                S.PAL["gold"] if self.got == full else S.PAL["dim"], right=True)
 
 
+class FinalCard(ChapterCard):
+    """最后一章：八道奇局，横幅，天上打着闪。"""
+
+    def draw(self, surf, focused):
+        r, ch, on = self.rect.copy(), self.ch, self.enabled
+        if on and (self.hover or focused):
+            r.y -= 4
+        surf.blit(R.sky_card(ch, r.size, dimmed=not on), r.topleft)
+        now = pygame.time.get_ticks() / 1000.0
+        beat = now % 3.4
+        if on and beat < .26:                           # 每隔几秒一道闪电
+            rng = random.Random(int(now * 24))
+            x = r.x + 560 + 90 * (int(now / 3.4) % 5)
+            R.bolt(surf, [(x, r.y + 2), (x - 26, r.y + 56), (x + 12, r.bottom - 6)],
+                   rng, 1 - beat * 2, 11)
+        if focused or self.hover:
+            W.panel(surf, r, S.PAL["plate"], S.PAL["ink"], radius=14, width=2, alpha=0)
+        W.panel(surf, (r.x + 8, r.y + 8, 470, r.h - 16), S.PAL["plate"], radius=10,
+                alpha=232)
+        ink = S.PAL["ink"] if on else S.PAL["dim"]
+        W.text(surf, str(ch["id"]), (r.x + 28, r.y + 38), 22, ink, midleft=True, bold=True)
+        W.text(surf, W.T(*ch["name"]), (r.x + 66, r.y + 38), 22, ink, midleft=True,
+               bold=True)
+        W.text(surf, W.T("八道奇局，一关一个念头", "Eight insights, one idea each")
+               if on else W.T("还差 %d 颗星" % self.short, "%d more stars" % self.short),
+               (r.x + 28, r.y + 88), 17, S.PAL["dim"], midleft=True)
+        if not on:
+            W.padlock(surf, r.right - 80, r.centery, 20, S.PAL["dim"])
+            return
+        full = ch["levels"] * 3
+        W.bar(surf, (r.x + 290, r.y + 84, 110, 8), self.got / float(full))
+        W.text(surf, "%d/%d" % (self.got, full), (r.x + 462, r.y + 88), 15,
+               S.PAL["gold"] if self.got == full else S.PAL["dim"], right=True)
+
+
 class ChapterScene(Scene):
     def __init__(self, app):
         super().__init__(app)
@@ -272,9 +325,11 @@ class ChapterScene(Scene):
         app = self.app
         self.menu = W.Menu(cols=5)
         for i, ch in enumerate(S.CHAPTERS):
-            self.menu.add(ChapterCard(
-                (56 + (i % 5) * 211, 122 + (i // 5) * 278, 196, 256), ch, app,
-                lambda c=ch: app.push(LevelScene(app, c["id"]))))
+            # 前十章两排，最后一章单独横着一条
+            rect = (56 + (i % 5) * 211, 104 + (i // 5) * 222, 196, 206) if i < 10 \
+                else (56, 548, 1040, 124)
+            self.menu.add((ChapterCard if i < 10 else FinalCard)(
+                rect, ch, app, lambda c=ch: app.push(LevelScene(app, c["id"]))))
         self.menu.add(back_button(app))
         opened = [c for c in S.CHAPTERS if app.save.chapter_unlocked(c)]
         self.sky = opened[-1]
@@ -286,8 +341,8 @@ class ChapterScene(Scene):
         self.menu.handle(self.app, ev)
 
     def draw(self, surf):
-        surf.blit(R.sky(self.sky), (0, 0))
-        header(surf, W.T("十章天色", "Ten Skies"))
+        R.backdrop(surf, self.sky)
+        header(surf, W.T("十一重天", "Eleven Skies"))
         star_total(surf, self.app)
         self.menu.draw(surf)
 
@@ -327,7 +382,8 @@ class LevelCard(W.Widget):
         if self.enabled:
             W.star_row(surf, r.x + 82, r.bottom - 21, self.stars, r=8, gap=20)
             tag = W.T("新关", "NEW") if self.fresh else (
-                W.T("一气呵成", "Flawless") if self.flawless else "")
+                W.T("一气呵成", "Flawless") if self.flawless else
+                W.T("奇局", "Insight") if d.get("aha") else "")
             if tag:
                 W.text(surf, tag, (r.right - 16, r.bottom - 21), 15, S.PAL["gold"],
                        right=True)
@@ -355,17 +411,25 @@ class LevelScene(Scene):
         self.menu.handle(self.app, ev)
 
     def draw(self, surf):
-        surf.blit(R.sky(self.ch), (0, 0))
+        R.backdrop(surf, self.ch)
         header(surf, W.T(*self.ch["name"]),
                W.T("第 %d 章" % self.ch["id"], "Chapter %d" % self.ch["id"]))
         star_total(surf, self.app)
-        for y, name, desc in (
+        rows = (
+                (118, W.T("奇局", "Insight"),
+                 W.T("一关只藏一个念头。想通之前寸步难行，想通之后一马平川。",
+                     "One hidden idea per level. Nothing works until you see it.")),
+                (404, W.T("奇局", "Insight"),
+                 W.T("想不通就点一下“点拨”，第一句免费，不扣星。",
+                     "Stuck? Press Nudge. The first one is free and costs no star."))) \
+            if self.ch["id"] == 11 else (
                 (118, W.T("读盘", "Clear-out"),
                  W.T("箭多，考眼力。找出此刻能飞的那几支。",
                      "Many arrows. Spot the ones that can fly now.")),
                 (404, W.T("谜局", "Puzzle"),
-                 W.T("箭少，考顺序。走错会死，出路全程可见，撤销不扣星。",
-                     "Few arrows. Order matters. Paths are shown, undo is free."))):
+                 W.T("箭少，考顺序，撤销不扣星。最后一关是奇局：靠一个念头才能过。",
+                     "Order matters, undo is free. The last one hinges on a single idea.")))
+        for y, name, desc in rows:
             r = W.text(surf, name, (58, y), 20, S.PAL["ink"], midleft=True, bold=True)
             W.text(surf, desc, (r.right + 14, y + 1), 16, S.PAL["ink"], midleft=True)
         self.menu.draw(surf)
@@ -387,7 +451,15 @@ class PlayScene(Scene):
         self._menus()
         app.save.data["stats"]["plays"] += 1
         app.audio.start_music()
+        self.tier = 0               # 提示说到第几级了；重来不清零，看过的话还留着
+        self.note = None            # 右栏里正显示的提示 (标题, 正文)
+        self.stuck_n = 0            # 这一关卡住过几次
+        self.intro = 2.2 if self.insight else 0.0
         self.do_retry()
+
+    @property
+    def insight(self):
+        return bool(self.d.get("aha"))
 
     def _menus(self):
         app, x, w = self.app, self.PX, self.PW
@@ -399,8 +471,7 @@ class PlayScene(Scene):
         self.menu.add(W.Button((x + half + 12, y, half, 50), W.T("重来", "Retry"),
                                self.do_retry, key="R"))
         y -= 62
-        self.menu.add(W.Button((x, y, w, 50), W.T("提示一步", "Hint"), self.do_hint,
-                               key="H", cost=S.HINT_COST))
+        self.hint_btn = self.menu.add(W.Button((x, y, w, 50), "", self.do_hint, key="H"))
         if not self.preview_free:
             y -= 62
             self.menu.add(W.Button((x, y, w, 50), W.T("扫描能飞的箭", "Scan"),
@@ -476,10 +547,14 @@ class PlayScene(Scene):
                          limit=self.d.get("limit", 0))
         self.stage.reset()
         self.highlight, self.hl_t = set(), 0.0
-        self.hover = None
+        self.danger = set()
+        self.hover = self.press = None
+        self.replay = self.shock = None
+        self.sparked = set()
         self.turning = False
         self.assist_used = False
         self.win_info = None
+        self._moved()
         self._set_result(None)
         return True
 
@@ -508,16 +583,103 @@ class PlayScene(Scene):
     def _after_rewind(self):
         self.app.audio.play("undo")
         self.stage.reset(self.game.st)
-        self.highlight.clear()
         self.turning = False
+        self._moved()
         self._set_result(None)
 
+    # ---------------- 提示：点拨（免费）→ 说破 → 走一步
+    def _moved(self):
+        """局面变了：针对旧局面的提示作废。奇局的点拨和道理说的是整关，一直留着。"""
+        self.highlight.clear()
+        self.danger.clear()
+        if not self.insight:
+            self.tier, self.note = 0, None
+        self._label_hint()
+
+    def _hint_name(self):
+        if self.tier == 0:
+            return W.T("点拨一下", "Nudge")
+        if self.tier == 1 and self.puzzle:
+            return W.T("说破道理", "The idea") if self.insight else \
+                W.T("标出死路", "Mark traps")
+        return W.T("走一步", "Next move")
+
+    def _label_hint(self):
+        self.hint_btn.label = self._hint_name()
+        self.hint_btn.cost = S.HINT_COST[min(self.tier, 2)]
+
     def do_hint(self):
-        if self.result or not self._pay(S.HINT_COST):
+        if self.result:
             return False
-        self.game.hints += 1
-        self.app.save.data["stats"]["hints"] += 1
+        step = self.tier >= (2 if self.puzzle else 1)
+        cost = S.HINT_COST[2 if step else self.tier]
+        if cost and not self._pay(cost):
+            return False
+        if cost:
+            self.game.hints += 1
+            self.app.save.data["stats"]["hints"] += 1
         self.app.audio.play("hint")
+        if step:
+            return self._show_step()
+        self._show_idea() if self.tier else self._show_nudge()
+        self.tier += 1
+        self._label_hint()
+        return True
+
+    def _fatal(self):
+        """此刻能走、但走了就没救的箭。算不完的不标，宁可漏标也不错标。"""
+        st = self.game.st
+        legal = self.level.legal_moves(st)
+        ex = SV.Explorer(self.level, 20000, time.time() + 0.8)
+        bad = set()
+        try:
+            for m in legal:
+                if not ex.alive(self.level.play(st, m)):
+                    bad.add(m)
+        except (SV.Budget, RecursionError):
+            pass
+        return legal, bad
+
+    def _show_nudge(self):
+        if self.insight:
+            self.note = (W.T("点拨", "Nudge"), W.T(*self.d["ask"]))
+            return
+        legal, bad = self._fatal() if self.puzzle else (
+            self.level.legal_moves(self.game.st), ())
+        n, k = len(legal), len(legal) - len(bad)
+        if not legal:
+            zh, en = ("现在谁都飞不动，该用拨转了。想想拧开谁，后面的会一个接一个松开。",
+                      "Nobody can fly. Time to turn one: whose move would free the next, and the next?")
+        elif not self.puzzle:
+            zh, en = ("这种关走不死，能飞就放心飞。现在有 %d 支飞得动，从最靠边的找起。" % n,
+                      "Any legal move is safe here. %d can fly now. Start from the edges." % n)
+        elif k == 0 and self.game.turns_left:
+            zh, en = ("现在先别发射。这一步该拧。", "Do not launch yet. Turn one first.")
+        elif k == n:
+            zh, en = ("现在有 %d 支能走，走哪支都不会错。真正的岔路在后面。" % n,
+                      "%d can go now and all are safe. The real fork comes later." % n)
+        else:
+            zh, en = ("现在有 %d 支能走，其中 %d 支走了就回不来。先想想：谁走了会断掉别人的路？"
+                      % (n, n - k),
+                      "%d can go now, but %d of them ruin it. Whose leaving would cost someone else?"
+                      % (n, n - k))
+        self.note = (W.T("点拨", "Nudge"), W.T(zh, en))
+
+    def _show_idea(self):
+        if self.insight:
+            self.note = (W.T("说破", "The idea"), W.T(*self.d["aha"]))
+            return
+        legal, self.danger = self._fatal()
+        if self.danger:
+            zh, en = ("标红的这几支，现在走了就没救。剩下的都是活路。",
+                      "The red ones are fatal right now. The others are safe.")
+        elif legal:
+            zh, en = "这一步怎么走都行，放心走。", "Every move is safe right now."
+        else:
+            zh, en = "没有能飞的箭，只能拨转。", "Nothing can fly. You have to turn."
+        self.note = (W.T("死路", "Traps"), W.T(zh, en))
+
+    def _show_step(self):
         mv, dead = SV.hint(self.level, self.game.st, self.d.get("sol"))
         if mv is None:
             self._set_result("dead" if dead else None)
@@ -557,9 +719,10 @@ class PlayScene(Scene):
             return
         self.game.turn(*cell)
         self.turning = False
-        self.highlight.clear()
+        self._moved()
         self.app.audio.play("turn")
         self.stage.turned(cell, self.game.st)
+        self._spark()
         self._check_fail()
 
     def _arrows(self):
@@ -576,8 +739,9 @@ class PlayScene(Scene):
         if not ok:
             self._miss(cell, info)
             return
-        self.highlight.clear()
+        self._moved()
         self.stage.launched(info, self.game.st)
+        self._spark()
         res = info["parts"][0]["res"]
         # 每送走一支，音高往上爬一级：一口气解完会听到一段上行旋律
         self.app.audio.play({"crack": "smash", "hole": "hole", "stop": "click"}.get(
@@ -589,8 +753,26 @@ class PlayScene(Scene):
         else:
             self._check_fail()
 
+    def _key_moves(self):
+        """奇局的关键步：官方解里标出来的那几个走法。"""
+        return {tuple(self.d["sol"][k]) for k in self.d.get("key", ())}
+
+    def _spark(self):
+        """走出了关键的一步，而且没有走死：当场电一下。"""
+        mv = self.game.log[-1]
+        if mv in self.sparked or mv not in self._key_moves() \
+                or not SV.solvable(self.level, self.game.st, 20000, time.time() + .4):
+            return
+        self.sparked.add(mv)
+        self.app.audio.play("zap")
+        buzz(35)
+        x, y = self.view.center(*mv[:2])
+        self.stage.fx.ring(x, y, S.PAL["gold"], 24, 260)
+        self.shock = [x, y, 0.45]
+
     def _miss(self, cell, info):
         self.app.save.data["stats"]["mistakes"] += 1
+        buzz(18)
         self.app.audio.play("block")
         why = info.get("why")
         msg = {"locked": W.T("还差 %d 支离场" % info.get("need", 0),
@@ -605,6 +787,7 @@ class PlayScene(Scene):
     def _check_fail(self):
         why = self.game.failed()
         if why and not self.result:
+            self.stuck_n += 1
             self._set_result(why)
             self.app.audio.play("fail")
 
@@ -627,6 +810,11 @@ class PlayScene(Scene):
             sv.data["stats"]["perfect"] += 1
         sv.save()
         self.win_info = (stars, dust, flawless)
+        keys, found = self._key_moves(), {}
+        for i, mv in enumerate(self.game.log):
+            if mv in keys:
+                found.setdefault(mv, i)
+        self.replay = R.Replay(self.stage, self.game.log, set(found.values()))
         self._set_result("win")
 
     def next_level(self):
@@ -651,9 +839,15 @@ class PlayScene(Scene):
         # 结算卡片完全出现之前不接受点击，免得连点最后一支箭时误触"下一关"
         if self.result and self.res_t > 0.25 and self.over.handle(self.app, ev):
             return
-        if ev.type == pygame.MOUSEMOTION:
+        if self.result == "win" and self.res_t == 0 and self.replay \
+                and ev.type in (pygame.MOUSEBUTTONDOWN, pygame.KEYDOWN) and self.replay.t > .3:
+            self.replay.t = max(self.replay.t, self.replay.end)      # 点一下跳过回放
+            return
+        if TOUCH and not self.result and self._touch(ev):
+            return
+        if ev.type == pygame.MOUSEMOTION and not TOUCH:
             self.hover = self.view.cell_at(ev.pos)
-        if ev.type == pygame.MOUSEBUTTONDOWN and not self.result:
+        if ev.type == pygame.MOUSEBUTTONDOWN and not self.result and not TOUCH:
             cell = self.view.cell_at(ev.pos)
             if cell is not None and ev.button in (1, 3):
                 self.tap(cell) if ev.button == 1 else self.turn(cell)
@@ -665,6 +859,23 @@ class PlayScene(Scene):
         elif self.soft and ev.type == pygame.MOUSEBUTTONDOWN \
                 and self.menu.widgets[0].rect.collidepoint(ev.pos):
             self.app.pop()
+
+    def _touch(self, ev):
+        """手指按住先看出路，松手才发射，滑开就取消 —— 小屏上不怕点错。"""
+        if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
+            cell = self.view.cell_at(ev.pos)
+            if cell in self._arrows():
+                self.press = self.hover = cell
+                return True
+        elif ev.type == pygame.MOUSEMOTION and self.press:
+            if self.view.cell_at(ev.pos) != self.press:
+                self.press = self.hover = None
+            return True
+        elif ev.type == pygame.MOUSEBUTTONUP and self.press:
+            cell, self.press, self.hover = self.press, None, None
+            self.tap(cell)
+            return True
+        return False
 
     def _escape(self):
         if self.turning:
@@ -690,15 +901,17 @@ class PlayScene(Scene):
 
     def update(self, dt):
         self.t += dt
+        self.intro = max(0.0, self.intro - dt)
         self.stage.update(dt)
-        if self.result:
-            if self.result != "win" or not self.stage.busy:
-                if self.result == "win" and self.res_t == 0:
-                    self.app.audio.play("clear")
-                    for i in range(3):
-                        self.stage.fx.ring(*self.view.area.center, S.DIR_COLOR[i],
-                                           22, 200 + i * 90)
-                self.res_t += dt
+        if self.shock:
+            self.shock[2] -= dt
+            if self.shock[2] <= 0:
+                self.shock = None
+        if self.result == "win" and self.replay and not self.replay.done:
+            if not self.stage.busy or self.replay.t > 0:
+                self._run_replay(dt)
+        elif self.result:
+            self.res_t += dt
         if self.hl_t > 0:
             self.hl_t -= dt
             if self.hl_t <= 0:
@@ -706,9 +919,23 @@ class PlayScene(Scene):
         if self.preview_on and not self.preview_free:
             self.assist_used = True
 
+    def _run_replay(self, dt):
+        """把整条思路用电光重放一遍；奇局会在关键那一步停一下。"""
+        rp, play = self.replay, self.app.audio.play
+        for what in rp.update(dt):
+            if what == "step":
+                play("fly%d" % min(9, rp.seen * 10 // len(rp.runs)))
+            elif what == "key":
+                play("zap")
+                buzz(45)
+            else:
+                play("zap")
+                play("aha" if self.insight else "clear")
+                buzz(110)
+
     # ---------------- 绘制
     def draw(self, surf):
-        surf.blit(R.sky(self.ch), (0, 0))
+        R.backdrop(surf, self.ch)
         hover = self.hover if self.hover in self._arrows() else None
         prev = None
         ghost = bool(hover and self.turning and not self.result)
@@ -721,7 +948,19 @@ class PlayScene(Scene):
         if self.result == "stuck" and not self.stage.busy:      # 死因：谁被什么挡住
             shown = [self.level.probe(self.game.st, *c) for c in self._arrows()]
         self.stage.draw(surf, hover=hover if not self.result else None, preview=shown,
-                        highlight=self.highlight, ghost=ghost)
+                        highlight=self.highlight, ghost=ghost, danger=self.danger)
+        if self.shock:
+            x, y, k = self.shock
+            for i in range(5):
+                a = i * math.tau / 5 + self.t * 9
+                r = self.view.tile * (1.9 - 2 * k)
+                R.bolt(surf, [(x, y), (x + math.cos(a) * r, y + math.sin(a) * r)],
+                       self.rng, min(1.0, k * 3), 9, S.PAL["gold"])
+        self.glare, self.veil = self.replay.glare if self.replay else 0.0, 0
+        if self.intro > 0 and not self.game.log:
+            self._draw_intro(surf)
+        if self.replay and not self.replay.done:
+            self.replay.draw(surf)
         self._draw_hud(surf)
         if self.soft:
             self.menu.widgets[0].draw(surf, False)          # 只留返回键
@@ -738,16 +977,21 @@ class PlayScene(Scene):
     def _status(self, hover, prev):
         ink, red = S.PAL["ink"], S.PAL["red"]
         if self.turning:
-            return W.T("点一支箭，把它顺时针拧 90°。Esc 取消",
-                       "Click an arrow to twist it 90 degrees. Esc to cancel"), S.PAL["gold"]
+            s = W.T("点一支箭，把它顺时针拧 90°", "Pick an arrow to twist it 90 degrees")
+            return s if TOUCH else s + W.T("。Esc 取消", ". Esc to cancel"), S.PAL["gold"]
         if prev and not prev["ok"]:
             if prev["why"] == "locked":
                 return W.T("还差 %d 支离场才能解锁" % prev["need"],
                            "%d more must leave first" % prev["need"]), red
             return W.T("这条路现在走不通", "This path is blocked"), red
         if self.game.turns_left and not self.level.legal_moves(self.game.st):
-            return W.T("全都堵住了。右键一支箭，把它拧 90°",
+            return how("全都堵住了。右键一支箭，把它拧 90°",
                        "Jammed. Right-click an arrow to twist it"), S.PAL["gold"]
+        if not self.game.log and self.stuck_n >= 2 and self.tier == 0:
+            return W.T("卡住了？点“点拨一下”听一句提醒，免费，不扣星",
+                       "Stuck? Try Nudge: it is free and costs no star"), S.PAL["gold"]
+        if not self.game.log and self.d["id"] <= 2:
+            return W.T("目标：让所有箭都飞出棋盘", "Goal: get every arrow off the board"), ink
         if self.preview_on and not self.preview_free:
             return W.T("辅助预览已开，本关最多两星",
                        "Assist is on: 2 stars at most here"), ink
@@ -788,21 +1032,29 @@ class PlayScene(Scene):
             self._draw_tip(surf, x, y, w, self.tools_top - 16 - y)
 
     def _draw_tip(self, surf, x, y, w, h):
-        """右栏中段：这一关在讲什么。放不下就不画。"""
-        if self.d.get("tip"):
-            title, body = level_title(self.d), W.T(*self.d["tip"])
+        """右栏中段：提示，或者这一关在讲什么。放不下就不画。"""
+        if self.note:
+            title, body = self.note
+        elif self.insight:
+            title, body = W.T("奇局", "Insight"), W.T(
+                "这一关只藏着一个念头。想通之前寸步难行，想通之后一马平川。",
+                "One idea is hidden here. Without it nothing works. With it, everything does.")
+        elif self.d.get("tip"):
+            title, body = level_title(self.d), how(*self.d["tip"])
         else:
             mech = next((m for m in self.ch["mech"] if m in self.d["mech"]), None)
             if mech is None:
                 return
-            title, body = (W.T(*t) for t in S.MECHANIC_INFO[mech])
+            title, body = (how(*t) for t in S.MECHANIC_INFO[mech])
         lines = W.wrap(body, 16, w - 40)
         need = 54 + len(lines) * 25
         if need > h:
             return
-        W.panel(surf, (x, y, w, need), S.PAL["panel"], S.PAL["line"], radius=16,
-                width=1)
-        W.text(surf, title, (x + 20, y + 26), 18, S.PAL["ink"], midleft=True, bold=True)
+        hot = self.note or self.insight
+        W.panel(surf, (x, y, w, need), S.PAL["panel"],
+                S.PAL["gold"] if self.note else S.PAL["line"], radius=16, width=1)
+        W.text(surf, title, (x + 20, y + 26), 18, S.PAL["gold"] if hot else S.PAL["ink"],
+               midleft=True, bold=True)
         for i, line in enumerate(lines):
             W.text(surf, line, (x + 20, y + 45 + i * 25), 16, S.PAL["dim"])
 
@@ -830,13 +1082,18 @@ class PlayScene(Scene):
 
     def _draw_card(self, surf):
         k = min(1.0, self.res_t * 4)
-        veil = W.panel
-        veil(surf, (0, 0, S.SCREEN_W, S.SCREEN_H), (8, 10, 20), radius=0,
-             alpha=int(k * 6) * 20)
+        self.veil = int(k * 6) * 20
+        W.panel(surf, (0, 0, S.SCREEN_W, S.SCREEN_H), (8, 10, 20), radius=0,
+                alpha=self.veil)
         cx, cy = self.view.area.center
         rise = int((1 - k) ** 2 * 40)
         if self.result == "win":
             stars, dust, flawless = self.win_info
+            if self.insight:
+                self._draw_aha(surf, cx, cy, rise)
+                if k >= 1:
+                    self.over.draw(surf)
+                return
             W.panel(surf, (cx - 240, cy - 180 + rise, 480, 350), S.PAL["panel"],
                     S.PAL["gold"] if flawless else S.PAL["line"], radius=24, width=2)
             W.text(surf, W.T("全部离阵", "All Clear"), (cx, cy - 126 + rise), 40,
@@ -868,6 +1125,37 @@ class PlayScene(Scene):
                    (cx, cy - 14 + rise), 17, S.PAL["ink"], center=True)
         if k >= 1:
             self.over.draw(surf)
+
+    def _draw_intro(self, surf):
+        k = min(1.0, self.intro * 1.6, (2.2 - self.intro) * 5)
+        cx, cy = self.view.area.center
+        W.panel(surf, (cx - 210, cy - 66, 420, 132), S.PAL["plate"], radius=20,
+                alpha=int(k * 10) * 23)
+        a = int(255 * k)
+        W.text(surf, W.T("奇局", "Insight"), (cx, cy - 32), 18, S.PAL["gold"],
+               center=True, alpha=a)
+        W.text(surf, level_title(self.d), (cx, cy + 12), 40, S.PAL["ink"], center=True,
+               bold=True, alpha=a)
+        if self.intro > 1.6:
+            for y in (cy - 66, cy + 66):
+                R.bolt(surf, [(cx - 200, y), (cx + 200, y)], self.rng, .8, 8)
+
+    def _draw_aha(self, surf, cx, cy, rise):
+        """奇局的结算：把想通的那个道理写下来。"""
+        stars, dust, flawless = self.win_info
+        W.panel(surf, (cx - 270, cy - 200 + rise, 540, 370), S.PAL["panel"],
+                S.PAL["gold"], radius=24, width=2)
+        W.text(surf, W.T("原来如此", "So that's it"), (cx, cy - 152 + rise), 38,
+               S.PAL["gold"], center=True, bold=True)
+        lines = W.wrap(W.T(*self.d["aha"]), 20, 460)
+        y = cy - 62 - len(lines) * 16 + rise
+        for i, line in enumerate(lines):
+            W.text(surf, line, (cx, y + i * 32), 20, S.PAL["ink"], center=True)
+        W.star_row(surf, cx, cy + 26 + rise, stars, r=14, gap=36)
+        tag = W.T("一气呵成    ", "Flawless    ") if flawless else ""
+        r = W.text(surf, tag + "+%d" % dust, (cx + 8, cy + 62 + rise), 17,
+                   S.PAL["gold"], center=True)
+        W.dust(surf, r.right + 14, cy + 62 + rise, 8)
 
 
 # ====================================================================== 图鉴
@@ -947,7 +1235,7 @@ class CodexScene(Scene):
         self.menu.handle(self.app, ev)
 
     def draw(self, surf):
-        surf.blit(R.sky(S.CHAPTERS[self.page % 10]), (0, 0))
+        R.backdrop(surf, S.CHAPTERS[self.page])
         header(surf, W.T("机关图鉴", "Codex"))
         self.menu.draw(surf)
         self.stage.draw(surf)
@@ -955,7 +1243,7 @@ class CodexScene(Scene):
         W.panel(surf, (350, 510, 740, 160), S.PAL["panel"], S.PAL["line"], radius=18,
                 width=1)
         W.text(surf, W.T(*name), (378, 546), 26, S.PAL["ink"], midleft=True, bold=True)
-        W.paragraph(surf, W.T(*desc), (378, 574), 18, 684)
+        W.paragraph(surf, how(*desc), (378, 574), 18, 684)
 
 
 # ====================================================================== 设置
@@ -973,11 +1261,12 @@ class SettingsScene(Scene):
         self.menu.add(W.Slider((x, y, w, h), W.T("音乐音量", "Music"),
                                st.get("music", 0.3), self.set_music))
         y += gap
-        self.menu.add(W.Cycler((x, y, w, h), W.T("显示", "Display"),
-                               [(W.T("窗口", "Window"), False),
-                                (W.T("全屏", "Fullscreen"), True)],
-                               1 if st.get("fullscreen") else 0, self.set_full))
-        y += gap
+        if not TOUCH:
+            self.menu.add(W.Cycler((x, y, w, h), W.T("显示", "Display"),
+                                   [(W.T("窗口", "Window"), False),
+                                    (W.T("全屏", "Fullscreen"), True)],
+                                   1 if st.get("fullscreen") else 0, self.set_full))
+            y += gap
         self.menu.add(W.Cycler((x, y, w, h), W.T("界面语言", "Language"),
                                [(W.T("自动", "Auto"), ""), ("English", "en")],
                                1 if st.get("lang_force") == "en" else 0,
@@ -1045,11 +1334,12 @@ class SettingsScene(Scene):
         self.menu.handle(self.app, ev)
 
     def draw(self, surf):
-        surf.blit(R.sky(S.CHAPTERS[8]), (0, 0))
+        R.backdrop(surf, S.CHAPTERS[8])
         header(surf, W.T("设置", "Settings"))
         self.menu.draw(surf)
-        W.text(surf, W.T("存档位置  ", "Save file  ") + self.app.save.path,
-               (104, S.SCREEN_H - 40), 15, S.PAL["dim"])
+        if not TOUCH:
+            W.text(surf, W.T("存档位置  ", "Save file  ") + self.app.save.path,
+                   (104, S.SCREEN_H - 40), 15, S.PAL["dim"])
 
 
 # ====================================================================== App
@@ -1057,18 +1347,14 @@ class App:
     def __init__(self):
         _dpi_aware()
         os.environ.setdefault("SDL_VIDEO_CENTERED", "1")
+        os.environ.setdefault("SDL_ANDROID_TRAP_BACK_BUTTON", "1")
         pygame.init()
         self.save = Save()
         self.audio = Audio(self.save.st.get("sfx", 0.6),
                            self.save.st.get("music", 0.3))
         pygame.display.set_caption("%s / %s v%s" %
                                    (S.GAME_NAME_ZH, S.GAME_NAME_EN, S.VERSION))
-        self.canvas = None
-        self.window = None
-        self.screen = None
-        self.scale = 1.0
-        self.view = pygame.Rect(0, 0, S.SCREEN_W, S.SCREEN_H)
-        self._scaled = None
+        self.window = self.whole = self.canvas = None
         self.apply_display()
         W.init_fonts(self.save.st.get("lang_force", ""))
         self.clock = pygame.time.Clock()
@@ -1076,39 +1362,56 @@ class App:
         self.stack = [TitleScene(self)]
         self.audio.start_music()
 
+    # 画面分两层：canvas 是固定 1152×720 的版面，所有场景只管往上画；
+    # whole 比它宽，补足宽屏两侧，那里只铺天空 —— 手机和 16:9 全屏都不留黑边。
     def apply_display(self):
-        base = (S.SCREEN_W, S.SCREEN_H)
-        if self.save.st.get("fullscreen"):
+        if ANDROID:
+            # 交给显卡放大：逻辑画布高 720，宽按屏幕比例来，鼠标坐标也由 SDL 换算
+            info = pygame.display.Info()
+            a, b = max(info.current_w, info.current_h), min(info.current_w, info.current_h)
+            self.window = pygame.display.set_mode(
+                (self._wide(a, b), S.SCREEN_H), pygame.SCALED | pygame.FULLSCREEN)
+        elif self.save.st.get("fullscreen"):
             self.window = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
         else:
             try:
                 dw, dh = pygame.display.get_desktop_sizes()[0]
             except Exception:
                 dw, dh = 1920, 1080
-            k = min(1.0, (dw * 0.96) / base[0], (dh * 0.86) / base[1])
+            k = min(1.0, (dw * 0.96) / S.SCREEN_W, (dh * 0.86) / S.SCREEN_H)
             self.window = pygame.display.set_mode(
-                (max(768, int(base[0] * k)), max(480, int(base[1] * k))),
+                (max(768, int(S.SCREEN_W * k)), max(480, int(S.SCREEN_H * k))),
                 pygame.RESIZABLE)
-        if self.canvas is None:
-            self.canvas = pygame.Surface(base).convert()
-        self.screen = self.canvas
         self._recalc()
+
+    @staticmethod
+    def _wide(w, h):
+        return max(S.SCREEN_W, min(1640, int(S.SCREEN_H * w / float(h)) // 2 * 2))
 
     def _recalc(self):
         ww, wh = self.window.get_size()
-        k = min(ww / float(S.SCREEN_W), wh / float(S.SCREEN_H))
-        vw, vh = max(1, int(S.SCREEN_W * k)), max(1, int(S.SCREEN_H * k))
-        self.view = pygame.Rect((ww - vw) // 2, (wh - vh) // 2, vw, vh)
+        cw = self._wide(ww, wh)
+        self.side = (cw - S.SCREEN_W) // 2
+        k = min(ww / float(cw), wh / float(S.SCREEN_H))
+        size = max(1, int(cw * k)), max(1, int(S.SCREEN_H * k))
+        self.view = pygame.Rect((ww - size[0]) // 2, (wh - size[1]) // 2, *size)
         self.scale = k
-        self._scaled = (None if (vw, vh) == (S.SCREEN_W, S.SCREEN_H)
-                        else pygame.Surface((vw, vh)).convert())
+        same = size == (cw, S.SCREEN_H) == (ww, wh)
+        self.whole = self.window if same else pygame.Surface((cw, S.SCREEN_H)).convert()
+        self._scaled = None if same else pygame.Surface(size).convert()
+        self.canvas = self.whole.subsurface((self.side, 0, S.SCREEN_W, S.SCREEN_H))
+
+    def render(self):
+        sc = self.scene
+        sc.draw(self.canvas)
+        if self.side:
+            R.draw_sides(self.whole, self.side, sc.veil)
+        R.flash(self.whole, sc.glare)
 
     def present(self):
-        self.window.fill((0, 0, 0))
-        if self._scaled is None:
-            self.window.blit(self.canvas, self.view.topleft)
-        else:
-            pygame.transform.smoothscale(self.canvas, self.view.size, self._scaled)
+        if self._scaled is not None:
+            pygame.transform.smoothscale(self.whole, self.view.size, self._scaled)
+            self.window.fill((0, 0, 0))
             self.window.blit(self._scaled, self.view.topleft)
         pygame.display.flip()
 
@@ -1119,11 +1422,14 @@ class App:
             k = max(1e-6, self.scale)
             if "pos" in d:
                 x, y = d["pos"]
-                d["pos"] = (int((x - self.view.x) / k), int((y - self.view.y) / k))
+                d["pos"] = (int((x - self.view.x) / k) - self.side,
+                            int((y - self.view.y) / k))
             if "rel" in d:
                 rx, ry = d["rel"]
                 d["rel"] = (int(rx / k), int(ry / k))
             return pygame.event.Event(ev.type, d)
+        if ev.type in (pygame.KEYDOWN, pygame.KEYUP) and ev.key == pygame.K_AC_BACK:
+            return pygame.event.Event(ev.type, dict(ev.dict, key=pygame.K_ESCAPE))
         return ev
 
     def push(self, sc):
@@ -1165,10 +1471,15 @@ class App:
                         self.window = pygame.display.set_mode(ev.size,
                                                               pygame.RESIZABLE)
                     self._recalc()
+                elif ev.type == pygame.APP_WILLENTERBACKGROUND:
+                    self.save.save()                # 切到后台随时可能被系统收走
+                    self.audio.pause(True)
+                elif ev.type == pygame.APP_DIDENTERFOREGROUND:
+                    self.audio.pause(False)
                 else:
                     self.scene.event(self.map_event(ev))
             self.scene.update(dt)
-            self.scene.draw(self.canvas)
+            self.render()
             self.present()
         pygame.quit()
 
@@ -1213,6 +1524,8 @@ def main():
         print("%s %s" % (S.GAME_NAME_EN, S.VERSION))
         sys.exit(0)
     app = App()
+    if ANDROID:
+        print("arrowexodus ready", S.VERSION)       # 冒烟测试靠这一行知道启动完成
     try:
         app.run()
     except Exception:
