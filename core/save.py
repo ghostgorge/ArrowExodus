@@ -13,7 +13,7 @@ from .device import save_dir
 
 
 DEFAULT = {
-    "version": 3,
+    "version": 5,
     "stars": {},            # {"12": 3}
     "dust": 12,             # 星尘：提示与扫描的消耗品
     "settings": {"sfx": 0.6, "music": 0.3, "assist": False,
@@ -22,6 +22,11 @@ DEFAULT = {
     "fresh": [],            # 旧存档里通过、但后来重做了的关，选关时标"新关"
     "stats": {"plays": 0, "cleared": 0, "mistakes": 0, "hints": 0, "perfect": 0},
 }
+
+
+# 5.0 相对 1.5 换掉或挪动过的谜局
+CHANGED = {8, 16, 23, 24, 30, 31, 32, 37, 38, 39, 40, 45, 46, 48,
+           54, 55, 56, 63, 64, 71, 72, 79, 80}
 
 
 class Save:
@@ -35,18 +40,30 @@ class Save:
             with open(self.path, "r", encoding="utf-8") as f:
                 old = json.load(f)
             self._merge(self.data, old)
-            if old.get("version", 1) < 3:
-                self._upgrade()
-        except Exception:
-            pass
+            self._clean()
+            if old.get("version", 1) != DEFAULT["version"]:
+                self._upgrade(old.get("version", 1))
+        except Exception:               # 存档坏了就从头来，别让游戏打不开
+            self.data = json.loads(json.dumps(DEFAULT))
 
-    def _upgrade(self):
-        """每章后四关换成了新谜局。星数保留（否则已解锁的章节会锁回去），
+    def _clean(self):
+        """同一个存档位置可能是别的版本写的：只留认得的关号和合理的数值。"""
+        d = self.data
+        d["stars"] = {str(int(k)): max(0, min(3, int(v))) for k, v in d["stars"].items()
+                      if str(k).isdigit() and 1 <= int(k) <= S.TOTAL_LEVELS}
+        d["dust"] = max(0, int(d["dust"]))
+        d["fresh"] = [i for i in d["fresh"] if isinstance(i, int)]
+    def _upgrade(self, old):
+        """换过的谜局：星数保留（否则已解锁的章节会锁回去），
         只标成"新关"提醒玩家值得再来一次。"""
-        self.data["version"] = 3
-        self.data["fresh"] = [
-            int(k) for k, v in self.data["stars"].items()
-            if v and (int(k) - 1) % 8 >= S.FLOW_PER_CHAPTER]
+        self.data["version"] = DEFAULT["version"]
+        done = {int(k) for k, v in self.data["stars"].items() if v}
+        new = {i for i in done if (i - 1) % 8 >= S.FLOW_PER_CHAPTER}
+        if old == 2:                    # 1.5 的存档只有一部分谜局变了
+            new &= CHANGED
+        self.data["fresh"] = sorted(new | (set(self.data["fresh"]) & done))
+        for i in new:
+            self.data["flawless"].pop(str(i), None)
 
     def wipe(self):
         """清空进度，保留音量、语言这些设置。"""

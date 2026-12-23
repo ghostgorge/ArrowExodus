@@ -9,8 +9,10 @@ import time
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 os.environ["HOME"] = os.environ["APPDATA"] = tempfile.mkdtemp()    # 不碰真存档
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [ROOT, os.path.join(ROOT, "tools")]
 
+import curve as C  # noqa: E402
 import pygame  # noqa: E402
 import main as G  # noqa: E402
 from core import puzzles as P           # noqa: E402
@@ -49,7 +51,8 @@ def rules():
 
 def levels():
     lvs = {d["id"]: Level.from_dict(d) for d in LEVELS}
-    check("共 80 关，编号连续", [d["id"] for d in LEVELS] == list(range(1, 81)))
+    check("共 88 关，编号连续", [d["id"] for d in LEVELS] == list(range(1, 89))
+          and S.TOTAL_LEVELS == 88)
     bad = [i for i, d in enumerate(LEVELS, 1) if not SV.verify(lvs[i], d["sol"])]
     check("官方解可重放通关", not bad, bad)
     fails = []
@@ -85,13 +88,69 @@ def puzzles():
     check("八种无脑打法在每一关谜局都失败", not dumb, dumb)
     check("随便点的通关率都不超过 42%", not loose, loose)
     check("每关谜局都有能走死的机关", not dead, dead)
-    print("     章  随便点的通关率（四关）        箭数")
-    for ch, xs in sorted(rows.items()):
-        print("     %-3d %s   %s" % (ch, " ".join("%5.1f%%" % (r * 100) for r, _ in xs),
-                                    " ".join("%2d" % n for _, n in xs)))
-    first = sum(r for r, _ in rows[1] + rows[2] + rows[3]) / 12
-    last = sum(r for r, _ in rows[8] + rows[9] + rows[10]) / 12
-    check("后三章明显难于前三章", last < first / 2, "%.3f -> %.3f" % (first, last))
+
+
+def climb():
+    """由易到难，和"没想到那个念头就无解"。算法见 tools/curve.py。"""
+    ds = {d["id"]: d for d in LEVELS if d.get("kind") == "puzzle"}
+    res = {r[0]: r for r in C.study_all(ds.values())}
+    chs = {}
+    for lid, d in sorted(ds.items()):
+        chs.setdefault(d["chapter"], []).append(res[lid])
+    print("     章  要往前想几步        随便点的通关率")
+    for ch, xs in chs.items():
+        print("     %-3d %-18s %s" % (ch, " ".join(str(x[3]) for x in xs),
+                                      " ".join("%.3g%%" % (x[2] * 100) for x in xs)))
+    ks = {ch: [x[3] for x in xs] for ch, xs in chs.items()}
+    check("每章之内只升不降", all(k == sorted(k) for k in ks.values()))
+    ends = [ks[c][-1] for c in sorted(ks)]
+    check("每章收官关一章不比一章容易", ends == sorted(ends) and ends[0] >= 4, ends)
+    check("没有一关能靠'别马上卡死'混过去", min(min(k) for k in ks.values()) >= 1)
+    check("第十一章按随便点的通关率从高到低排",
+          [x[2] for x in chs[11]] == sorted((x[2] for x in chs[11]), reverse=True))
+    odd = [d["id"] for d in LEVELS if d.get("aha")]
+    check("奇局：每章第八关，加第十一章全部，共 18 道",
+          odd == [c * 8 for c in range(1, 11)] + list(range(81, 89)))
+    loose = [(r[0], r[4]) for r in res.values() if r[4]]
+    check("奇局的念头全都非有不可（禁掉就无解）",
+          not loose and all(ds[i]["idea"] for i in odd), loose)
+
+
+def words():
+    """提示和揭晓词放得下、不缺字。"""
+    from fontTools.ttLib import TTFont
+    import re
+    src = "".join(open(os.path.join(ROOT, *p.split("/")), encoding="utf-8").read()
+                  for p in ("main.py", "ui/widgets.py", "ui/render.py", "core/puzzles.py",
+                            "core/settings.py"))
+    # 界面文字都写在字符串字面量里；注释里的字不要求有
+    need = set()
+    for lit in re.findall(r'"((?:[^"\\\n]|\\.)*)"', re.sub(r'""".*?"""', "", src, flags=re.S)):
+        need |= {c for c in lit if ord(c) > 126}
+    for f in ("NotoSansSC-Regular.ttf", "NotoSansSC-Bold.ttf"):
+        have = set(TTFont(os.path.join(ROOT, "assets", "font", f)).getBestCmap())
+        miss = sorted(c for c in need if ord(c) not in have)
+        check("字体不缺字 " + f, not miss, "".join(miss))
+    app, bad = G.App(), []
+    for touch in (False, True):
+        G.W.TOUCH = G.TOUCH = touch
+        for lang in ("", "en"):
+            G.W.init_fonts(lang)
+            for d in LEVELS:
+                texts = [d[k] for k in ("tip", "ask", "aha") if d.get(k)]
+                if not texts:
+                    continue
+                room = 548 - 16 - (334 if d.get("turns") else 262)
+                for t in texts:
+                    lines = G.W.wrap(G.how(*t), 16, 236)
+                    if 54 + len(lines) * 25 > room:
+                        bad.append((d["id"], "touch" if touch else "", lang, len(lines)))
+                if d.get("aha") and len(G.W.wrap(G.W.T(*d["aha"]), 20, 460)) > 4:
+                    bad.append((d["id"], "card", lang))
+    G.W.TOUCH = G.TOUCH = False
+    G.W.init_fonts("")
+    check("提示在右栏里放得下（中英文，桌面与触屏）", not bad, bad)
+    app.save.wipe()
 
 
 def helpers():
@@ -130,9 +189,24 @@ def saves():
         json.dump({"version": 1, "stars": {"1": 3, "6": 2}, "dust": 7,
                    "settings": {"sfx": 0.2}, "seen_codex": []}, f)
     sv = Save()
-    check("旧存档升级：星数保留，重做的关标成新关",
+    check("1.0 存档升级：星数保留，重做的关标成新关",
           sv.total_stars() == 5 and sv.data["fresh"] == [6] and sv.data["dust"] == 7
-          and sv.st["sfx"] == 0.2 and sv.data["version"] == 2)
+          and sv.st["sfx"] == 0.2 and sv.data["version"] == 5)
+    with open(sv.path, "w") as f:
+        json.dump({"version": 2, "stars": {"5": 3, "8": 3}, "dust": 1, "fresh": [5],
+                   "flawless": {"5": 1, "8": 1}, "settings": {"sfx": 0.2}}, f)
+    s2 = Save()
+    check("1.5 存档升级：只有换过的关标成新关",
+          s2.data["fresh"] == [5, 8] and s2.data["flawless"] == {"5": 1}
+          and s2.total_stars() == 6)
+    with open(sv.path, "w") as f:
+        json.dump({"version": 3, "stars": {"5": 9, "x": 1, "999": 3}, "dust": "4"}, f)
+    s3 = Save()
+    check("别的版本写的存档：不认识的丢掉，不崩",
+          s3.data["stars"] == {"5": 3} and s3.data["dust"] == 4)
+    with open(sv.path, "w") as f:
+        f.write('{"stars": [1, 2')
+    check("坏存档：从头开始", Save().total_stars() == 0)
     sv.wipe()
     check("清空存档保留设置", sv.total_stars() == 0 and sv.st["sfx"] == 0.2)
 
@@ -141,9 +215,37 @@ def click(app, scene, pos, button=1):
     scene.event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=pos, button=button))
 
 
+def touch(app):
+    """触屏：按下看出路，松手发射，滑开取消。"""
+    G.TOUCH = True
+    ps = G.PlayScene(app, 1)
+    x, y = (int(v) for v in ps.view.center(*ps.d["sol"][0]))
+    ev = pygame.event.Event
+    down = ev(pygame.MOUSEBUTTONDOWN, pos=(x, y), button=1)
+    ps.event(down)
+    seen = ps.hover is not None and not ps.game.moves
+    ps.event(ev(pygame.MOUSEMOTION, pos=(5, 5), rel=(0, 0), buttons=(1, 0, 0)))
+    ps.event(ev(pygame.MOUSEBUTTONUP, pos=(5, 5), button=1))
+    away = ps.game.moves == 0
+    ps.event(down)
+    ps.event(ev(pygame.MOUSEBUTTONUP, pos=(x, y), button=1))
+    check("触屏：按下预览、滑开取消、松手发射", seen and away and ps.game.moves == 1)
+    G.TOUCH = False
+    app.window = pygame.display.set_mode((1600, 720))
+    app._recalc()
+    app.stack = [ps]
+    app.render()
+    app.present()
+    e = app.map_event(ev(pygame.MOUSEBUTTONDOWN, pos=(224 + x, y), button=1))
+    back = app.map_event(ev(pygame.KEYDOWN, key=pygame.K_AC_BACK))
+    check("宽屏两侧补天空，点击坐标不偏；安卓返回键等于 Esc",
+          e.pos == (x, y) and back.key == pygame.K_ESCAPE)
+    app.apply_display()
+
+
 def scenes():
     app = G.App()
-    surf = app.canvas
+    surf, slow = app.canvas, 0
     for d in LEVELS:                                # 每关都真的用鼠标点一遍
         ps = G.PlayScene(app, d["id"])
         for mv in d["sol"]:
@@ -151,15 +253,42 @@ def scenes():
             click(app, ps, (int(x), int(y)), 3 if len(mv) == 3 else 1)
         if ps.result != "win" or ps.win_info[0] != 3:
             check("第 %d 关鼠标通关" % d["id"], False, ps.result)
+        if d.get("aha"):
+            want = {tuple(d["sol"][k]) for k in d["key"]}
+            if ps.sparked != want or sum(k for _, k in ps.replay.runs) != len(want):
+                check("第 %d 关关键步放电" % d["id"], False, (ps.sparked, want))
+        n = 0
+        while ps.res_t < .5 and n < 900:            # 回放必须自己走完，露出结算卡
+            ps.update(1 / 30.0)
+            n += 1
+        slow = max(slow, ps.replay.end + .55)
         ps.draw(surf)
-    check("80 关用鼠标连点（不等动画）全部三星", app.save.total_stars() == 240,
+    check("88 关用鼠标连点（不等动画）全部三星", app.save.total_stars() == 264,
           app.save.total_stars())
+    check("电光回放不超过 4 秒（点一下可跳过）", slow < 4, "最长 %.1f 秒" % slow)
 
-    ps = G.PlayScene(app, 1)
-    d0 = app.save.data["dust"]
+    for lid, name in ((5, "谜局"), (32, "奇局"), (1, "读盘")):
+        ps = G.PlayScene(app, lid)
+        d0 = app.save.data["dust"]
+        ps.do_hint()
+        free = app.save.data["dust"] == d0 and ps.game.stars() == 3 and ps.note
+        ps.draw(surf)
+        got = []
+        for _ in range(2 if ps.puzzle else 1):
+            ps.do_hint()
+            ps.draw(surf)
+            got.append(ps.game.stars())
+        paid = d0 - app.save.data["dust"]
+        check("%s：点拨免费不扣星，之后每级 1 星尘、降一颗星，最后点亮一步" % name,
+              free and paid == len(got) and got == [2, 1][:len(got)] and ps.highlight)
+    ps = G.PlayScene(app, 21)                       # 标出的死路必须真的是死路
     ps.do_hint()
-    check("提示扣 1 星尘并降到两星", app.save.data["dust"] == d0 - 1
-          and ps.game.stars() == 2)
+    ps.do_hint()
+    ex = SV.Explorer(ps.level)
+    real = {m for m in ps.level.legal_moves(ps.game.st)
+            if not ex.alive(ps.level.play(ps.game.st, m))}
+    check("标红的恰好是会走死的那几支", ps.danger == real and real, real)
+    touch(app)
     ps = G.PlayScene(app, 21)
     lv = ps.level
     ex = SV.Explorer(lv)
@@ -181,7 +310,7 @@ def scenes():
     for lang in ("en", ""):
         G.W.init_fonts(lang)
         for sc in (G.TitleScene(app), G.ChapterScene(app), G.LevelScene(app, 10),
-                   G.PlayScene(app, 80), G.CodexScene(app, 3), G.SettingsScene(app)):
+                   G.LevelScene(app, 11), G.PlayScene(app, 88), G.CodexScene(app, 3), G.SettingsScene(app)):
             for _ in range(5):
                 sc.update(0.3)
                 sc.draw(surf)
@@ -190,8 +319,11 @@ def scenes():
 
 
 def main():
-    for part in (rules, levels, puzzles, helpers, saves, scenes):
-        part()
+    # 可以只跑其中几项：python tools/verify.py climb words
+    parts = (rules, levels, puzzles, climb, helpers, saves, words, scenes)
+    for part in parts:
+        if not sys.argv[1:] or part.__name__ in sys.argv[1:]:
+            part()
     print("\n总体:", "ALL PASS" if ok_all else "有问题")
     return 0 if ok_all else 1
 

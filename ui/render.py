@@ -751,6 +751,7 @@ class Replay:
         lv, st = stage.level, stage.level.start_state()
         self.runs = []                      # [(若干段折线, 是不是关键步)]
         gap = min(0.17, 1.7 / max(1, len(moves)))
+        self.hold = min(self.HOLD, 1.3 / max(1, len(keys)))
         self.at, t = [], 0.12
         for i, mv in enumerate(moves):
             segs = []
@@ -767,7 +768,7 @@ class Replay:
             self.at.append(t)
             key = i in keys
             self.runs.append((segs, key))
-            t += gap + (self.HOLD if key else 0)
+            t += gap + (self.hold if key else 0)
         self.end = t + 0.1                  # 从这一刻起全体齐亮
         self.t = 0.0
         self.seen = 0
@@ -817,7 +818,7 @@ class Replay:
         fade = max(0.0, 1 - (self.t - self.end) / .55) if self.lit else 1.0
         for i, (segs, key) in enumerate(self.runs[:self.seen]):
             age = self.t - self.at[i]
-            hot = self.lit or age < (self.HOLD if key else .16)
+            hot = self.lit or age < (self.hold if key else .16)
             power = (1.25 if key else 1.0) if hot else .42
             col = S.PAL["gold"] if key else None
             for seg in segs:

@@ -3,6 +3,7 @@
 
 难度 = "要往前想几步"：假设玩家会避开 k 步之内必然走死的走法，其余随便选，
 k 至少多大时，他有一半以上的把握通关。比"随便点能不能过"更接近人的感受。
+有拨转的关卡再算一种更像真人的打法：能飞的先送走，全堵死了才拧。两种打法取容易的那个。
 
 奇局检查：每道奇局都绑着一个念头（下面 IDEAS 里的一种走法）。把整张局面图展开，
 确认"允许这种走法有解，禁止这种走法就无解" —— 想不到它，怎么试都过不了。
@@ -32,7 +33,7 @@ IDEAS = {
     "STEPWALL": "步数箭去撞墙",
     "HOLD": "锁开了、箭也飞得动，却先走别的",
     "QUOTA": "对着石头的箭和裂墙一样多，一面墙只带走一支",
-    "KNOTS": "只有一次拨转，且只有一支箭拧了有用",
+    "KNOTS": "好几个死圈共用同一支箭，只有拧它有用",
 }
 
 
@@ -129,14 +130,22 @@ class Graph:
                     q.append(p)
 
     def chance(self, k):
-        """会往前看 k 步的玩家的通关率。"""
+        """会往前看 k 步的玩家的通关率。两种习惯里取成绩好的。"""
+        turns = any(len(e[1]) == 3 for es in self.edges[:1] for e in es)
+        return max(self._chance(k, False), self._chance(k, True) if turns else 0.0)
+
+    def _chance(self, k, last):
+        """last：把拨转留到没有安全的发射时才用。"""
         v = [1.0 if w else 0.0 for w in self.won]
         for _ in range(60):
             moved = 0.0
             for i in range(len(v) - 1, -1, -1):
                 if self.won[i] or not self.alive[i]:
                     continue
-                xs = [v[e[0]] for e in self.edges[i] if self.doom[e[0]] > k]
+                es = [e for e in self.edges[i] if self.doom[e[0]] > k]
+                if last:
+                    es = [e for e in es if len(e[1]) == 2] or es
+                xs = [v[e[0]] for e in es]
                 new = sum(xs) / len(xs) if xs else 0.0
                 moved = max(moved, abs(new - v[i]))
                 v[i] = new
@@ -159,6 +168,29 @@ class Graph:
         return False
 
 
+def loops(lv):
+    """先把能飞的都送走，剩下的箭互相堵成了哪些圈（A 的路上有 B，B 的路上有……A）。"""
+    st = lv.start_state()
+    while lv.legal_moves(st):
+        st = lv.play(st, lv.legal_moves(st)[0])
+    at = lv.arrow_map(st)
+    ahead = {}
+    for (c, r), a in at.items():
+        _, path, _ = lv.trace(set(), st[1], c, r, a[2], flips=st[3])
+        ahead[(c, r)] = [p[:2] for p in path if p[:2] in at]
+    out = set()
+
+    def walk(first, cur, path):
+        for n in ahead[cur]:
+            if n == first:
+                out.add(tuple(path))
+            elif n > first and n not in path:
+                walk(first, n, path + [n])
+    for p in ahead:
+        walk(p, p, [p])
+    return out
+
+
 def bound(lv, g, idea):
     """念头是不是非有不可。"""
     if idea == "QUOTA":
@@ -171,7 +203,9 @@ def bound(lv, g, idea):
     if idea == "KNOTS":
         good = {e[1][:2] for i, es in enumerate(g.edges) if g.alive[i]
                 for e in es if len(e[1]) == 3 and g.alive[e[0]]}
-        return lv.turns == 1 and len(good) == 1
+        rings = loops(lv)
+        return lv.turns == 1 and len(good) == 1 and len(rings) > 1 \
+            and good <= set.intersection(*map(set, rings))
     return g.alive[0] and not g.solvable_without(idea)
 
 

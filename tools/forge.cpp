@@ -202,11 +202,14 @@ struct Graph {
         for (size_t k = 0; k < q.size(); k++) for (int p : rev[q[k]]) { best[p] = max(best[p], doom[q[k]]); if (--rem[p] == 0) doom[p] = best[p] + 1, q.push_back(p); }
     }
     // 会往前看 k 步的玩家的通关率；skip 里的走法视为想不到
-    double lookahead(int k, int skip = 0) {
+    // 两种习惯取成绩好的：拨转随时用，或者全堵死了才用
+    double lookahead(int k, int skip = 0) { double a = walk(k, skip, false); return node[0].turns ? max(a, walk(k, skip, true)) : a; }
+    double walk(int k, int skip, bool last) {
         int N = node.size(); vector<double> v(N, 0); vector<int> ord(N);
         for (int i = 0; i < N; i++) { ord[i] = N - 1 - i; if (win[i]) v[i] = 1; }
         for (int it = 0; it < 60; it++) { double ch = 0;
-            for (int i : ord) if (!win[i] && alive[i]) { double s = 0; int c = 0; for (auto& x : e[i]) { if (doom[x.to] <= k) continue; c++; if (!(x.bits & skip)) s += v[x.to]; }
+            for (int i : ord) if (!win[i] && alive[i]) { double s = 0; int c = 0; bool fly = false; if (last) for (auto& x : e[i]) fly |= x.mv < 100 && doom[x.to] > k;
+                for (auto& x : e[i]) { if (doom[x.to] <= k || (fly && x.mv >= 100)) continue; c++; if (!(x.bits & skip)) s += v[x.to]; }
                 double nv = c ? s / c : 0; ch = max(ch, fabs(nv - v[i])); v[i] = nv; }
             if (ch < 1e-7) break; }
         return v[0];

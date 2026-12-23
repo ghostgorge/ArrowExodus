@@ -2,7 +2,7 @@
 """全部关卡。
 
 FLOW    每章前四关"读盘"，由 tools/gen_levels.py 生成，不要手改。
-LEVELS  FLOW 与 core/puzzles.py 里的谜局按编号合并后的 80 关。
+LEVELS  FLOW 与 core/puzzles.py 里的谜局按编号合并后的 88 关。
 """
 from .puzzles import PUZZLES
 
