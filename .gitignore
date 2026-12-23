@@ -1,5 +1,5 @@
 __pycache__/
 *.pyc
-build/
-dist/
-design/
+/build/
+/dist/
+/design/

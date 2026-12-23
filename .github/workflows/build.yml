@@ -1,0 +1,60 @@
+name: build
+
+# 每次推送到工作分支都会构建并自测；推送 v* 标签时再发布 release
+on:
+  push:
+    branches: ["claude/**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pygame==2.6.1 pyinstaller
+      - name: selftest (source)
+        run: python main.py --selftest
+        env: {PYTHONIOENCODING: utf-8}
+      - run: python -m PyInstaller --noconfirm --clean arrowexodus.spec
+      - name: selftest (exe)
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\ArrowExodus.exe -ArgumentList "--selftest" -Wait -PassThru
+          Write-Host "exe exit code: $($p.ExitCode)"
+          (Get-Item dist\ArrowExodus.exe).Length / 1MB
+          exit $p.ExitCode
+      - uses: actions/upload-artifact@v4
+        with: {name: windows, path: dist/ArrowExodus.exe}
+
+  android:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "17"}
+      - name: toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq autoconf automake libtool libtool-bin pkg-config zip unzip cmake libffi-dev libssl-dev
+          pip install -q "python-for-android==2024.1.21" "cython<3" "setuptools<70"
+          yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --install "ndk;25.2.9519653" "platforms;android-33" "build-tools;34.0.0" > /dev/null
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/python-for-android
+          key: p4a-${{ hashFiles('android/recipes/**', 'android/build.sh') }}
+      - name: apk
+        run: bash android/build.sh
+      - uses: actions/upload-artifact@v4
+        with: {name: android, path: dist/ArrowExodus.apk}

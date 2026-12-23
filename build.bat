@@ -65,7 +65,7 @@ goto END
 :PIPFAIL
 echo.
 echo  ERROR: pip install failed. Try a mirror:
-echo    python -m pip install pygame numpy pyinstaller -i https://pypi.tuna.tsinghua.edu.cn/simple
+echo    python -m pip install pygame pyinstaller -i https://pypi.tuna.tsinghua.edu.cn/simple
 goto END
 
 :TESTFAIL

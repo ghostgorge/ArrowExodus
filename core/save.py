@@ -2,20 +2,14 @@
 """存档：关卡星级、星尘、设置。
 
 Windows -> %APPDATA%/ArrowExodus/save.json
+安卓     -> 应用私有目录/save/save.json
 其他     -> ~/.arrowexodus/save.json
 """
 import json
 import os
-import sys
 
 from . import settings as S
-
-
-def save_dir():
-    if sys.platform.startswith("win"):
-        return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"),
-                            "ArrowExodus")
-    return os.path.join(os.path.expanduser("~"), ".arrowexodus")
+from .device import save_dir
 
 
 DEFAULT = {

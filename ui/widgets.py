@@ -1,19 +1,16 @@
 # -*- coding: utf-8 -*-
-"""UI 基础设施：字体自适应 + 抗锯齿图元 + 控件。
+"""UI 基础设施：字体 + 抗锯齿图元 + 控件。
 
-字体策略：先按系统逐个尝试中文字体，并**实际渲染一个汉字验证字形存在**，
-找不到就整体切英文，而不是满屏豆腐块。粗体只用真正的粗体字库 ——
-pygame 的 set_bold 是把字形描粗一圈，汉字笔画会糊成一团，宁可不加粗。
-
-所有图标（三角、星星、锁）一律手绘，不用可能缺字形的 Unicode 符号。
+字体是随包的 Noto Sans SC 子集，只含界面用到的字（tools/bake_assets.py 生成，
+tools/verify.py 检查缺字）。所有图标（三角、星星、锁）一律手绘。
 图元先放大四倍画再缩回来（pygame 的多边形没有抗锯齿），结果按参数缓存。
 """
 import math
-import os
 
 import pygame
 
 from core import settings as S
+from core.device import asset
 
 SS = 4                      # 超采样倍数
 
@@ -24,53 +21,15 @@ _FONTS = {}
 _TEXT = {}
 _SPRITES = {}
 
-# (常规, 粗体)
-FONT_FILES = [
-    (r"C:\Windows\Fonts\msyh.ttc", r"C:\Windows\Fonts\msyhbd.ttc"),
-    (r"C:\Windows\Fonts\msyh.ttf", r"C:\Windows\Fonts\msyhbd.ttf"),
-    (r"C:\Windows\Fonts\deng.ttf", r"C:\Windows\Fonts\dengb.ttf"),
-    (r"C:\Windows\Fonts\simhei.ttf", None),
-    (r"C:\Windows\Fonts\simsun.ttc", None),
-    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-     "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
-    ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", None),
-    ("/System/Library/Fonts/PingFang.ttc", None),
-    ("/System/Library/Fonts/STHeiti Medium.ttc", None),
-]
-NAMES = ["microsoftyahei", "msyh", "simhei", "dengxian", "simsun",
-         "notosanscjksc", "notosanscjk", "sourcehansanssc",
-         "wenquanyizenhei", "pingfangsc", "arialunicodems"]
-
-
-def _glyph_ok(path, size=24):
-    try:
-        f = pygame.font.Font(path, size)
-        return f.render("离阵", True, (255, 255, 255)).get_bounding_rect().width > size * 0.6
-    except Exception:
-        return False
-
 
 def init_fonts(force_lang=""):
+    """字体随包发行（Noto Sans SC 子集），各平台画面一致，不再依赖系统字体。"""
     global _HAS_CJK, _FONT_PATH, _BOLD_PATH
     _FONTS.clear()
     _TEXT.clear()
-    _HAS_CJK, _FONT_PATH, _BOLD_PATH = False, None, None
-    if force_lang == "en":
-        return
-    cands = [(a, b) for a, b in FONT_FILES if os.path.exists(a)]
-    for n in NAMES:
-        try:
-            p = pygame.font.match_font(n)
-        except Exception:
-            p = None
-        if p:
-            cands.append((p, None))
-    for p, b in cands:
-        if _glyph_ok(p):
-            _FONT_PATH, _HAS_CJK = p, True
-            if b and os.path.exists(b) and _glyph_ok(b):
-                _BOLD_PATH = b
-            return
+    _FONT_PATH = asset("font", "NotoSansSC-Regular.ttf")
+    _BOLD_PATH = asset("font", "NotoSansSC-Bold.ttf")
+    _HAS_CJK = force_lang != "en"
 
 
 def has_cjk():
@@ -85,11 +44,7 @@ def font(size, bold=False):
     key = (size, bold)
     f = _FONTS.get(key)
     if f is None:
-        if _FONT_PATH:
-            f = pygame.font.Font((bold and _BOLD_PATH) or _FONT_PATH, size)
-        else:
-            f = pygame.font.SysFont("segoeui,arial,dejavusans,freesans", size,
-                                    bold=bold)
+        f = pygame.font.Font(_BOLD_PATH if bold else _FONT_PATH, size)
         _FONTS[key] = f
     return f
 
@@ -118,8 +73,11 @@ def text(surf, s, pos, size=18, col=None, center=False, right=False,
     elif midleft:
         rect.midleft = pos
     else:
-        rect.topleft = pos
-    surf.blit(img, rect)
+        rect.topleft = (pos[0], pos[1] - round(size * .2))
+        surf.blit(img, rect)
+        return rect
+    # Noto 的行框上下不对称，汉字的视觉中心比行框中心低 0.06em
+    surf.blit(img, rect.move(0, -round(size * .06)))
     return rect
 
 
