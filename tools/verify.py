@@ -97,7 +97,7 @@ def climb():
     chs = {}
     for lid, d in sorted(ds.items()):
         chs.setdefault(d["chapter"], []).append(res[lid])
-    print("     章  要往前想几步        随便点的通关率")
+    print("     章  要往前想几步        盲打通关率")
     for ch, xs in chs.items():
         print("     %-3d %-18s %s" % (ch, " ".join(str(x[3]) for x in xs),
                                       " ".join("%.3g%%" % (x[2] * 100) for x in xs)))
@@ -106,7 +106,7 @@ def climb():
     ends = [ks[c][-1] for c in sorted(ks)]
     check("每章收官关一章不比一章容易", ends == sorted(ends) and ends[0] >= 4, ends)
     check("没有一关能靠'别马上卡死'混过去", min(min(k) for k in ks.values()) >= 1)
-    check("第十一章按随便点的通关率从高到低排",
+    check("第十一章按盲打通关率从高到低排",
           [x[2] for x in chs[11]] == sorted((x[2] for x in chs[11]), reverse=True))
     odd = [d["id"] for d in LEVELS if d.get("aha")]
     check("奇局：每章第八关，加第十一章全部，共 18 道",

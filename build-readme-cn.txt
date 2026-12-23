@@ -6,7 +6,9 @@
 
 一、只想先玩
 ------------
-双击 run.bat 即可，会自动 pip 安装 pygame 和 numpy 然后启动。
+最省事：到 GitHub 的 Releases 页面下载 ArrowExodus.exe，双击即玩，不用装任何东西。
+
+从源码运行：双击 run.bat，会自动 pip 安装 pygame 然后启动。
 支持 Python 3.9 ~ 3.12。
 
 
@@ -16,13 +18,13 @@
 
     [0/4] 检查解压是否完整（core\ 和 ui\ 文件夹在不在）
     [1/4] 检查 Python 是否在 PATH 里
-    [2/4] 安装依赖 pygame / numpy / pyinstaller
-    [3/4] 自检 —— 会把全部 80 关的解重放一遍验证
+    [2/4] 安装依赖 pygame / pyinstaller
+    [3/4] 自检 —— 会把全部 88 关的解重放一遍验证
     [4/4] PyInstaller 打包
 
 成功后产物：  dist\ArrowExodus.exe
 
-    · 单文件约 35~45 MB，拷到别的电脑双击就能玩，不需要装 Python
+    · 单文件约 20 MB，拷到别的电脑双击就能玩，不需要装 Python
     · 首次启动 3~8 秒（单文件要先解包到临时目录），属正常现象
     · 想改中文名直接右键重命名即可
 
@@ -34,7 +36,7 @@
 
 2) pip 装依赖很慢
    → 换国内源：
-     python -m pip install pygame numpy pyinstaller -i https://pypi.tuna.tsinghua.edu.cn/simple
+     python -m pip install pygame pyinstaller -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 3) 打包成功但杀软报毒
    → PyInstaller 单文件 exe 被 360/火绒/Defender 误报是常见现象。
@@ -50,8 +52,8 @@
      python -m PyInstaller --noconfirm --clean --onefile --windowed --name ArrowExodus main.py
 
 6) 界面显示成英文
-   → 没找到系统中文字体（Windows 一般都有微软雅黑，不该出现）。
-     设置里也可以手动锁定语言。
+   → 中文字体已经打进游戏里，不依赖系统字体。
+     多半是设置里把语言切到了 English，改回来即可。
 
 
 四、玩法速记
@@ -63,7 +65,15 @@
 
 拨转：右键一支箭，把它顺时针拧 90°（每关限次）。
 
-三星条件：零误点、零提示。撤销不扣星。
+三星条件：零误点、零收费提示。撤销不扣星。
+
+提示分三级，按 H 或点右栏的按钮，一级一级来：
+    1. 点拨一下    问你一句，指个方向。免费，不扣星
+    2. 说破道理    直接讲明白，并把会走死的那几支标红。1 星尘
+    3. 走一步      点亮下一支该走的箭。1 星尘
+
+标着「奇局」的关卡只藏一个念头：没想到它就无解，想到了一路畅通。
+过关后电光会沿着关键那几步重走一遍，再把道理写给你看。
 
 每章前四关「读盘」考眼力，后四关「谜局」考顺序，走错会死。
 谜局全程显示出路；读盘关只在前两章显示，设置里可以常开（第三章起这类关最多两星）。

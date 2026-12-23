@@ -46,21 +46,33 @@ def main():
         shot(app, scene, os.path.join(out, name + ".png"), steps)
 
     go("00_first_run", G.TitleScene(app), 60)
-    for i in range(1, 38):
+    for i in range(1, 81):
         app.save.data["stars"][str(i)] = 3 - (i % 3) // 2
     app.save.data["flawless"]["6"] = 1
     go("01_title", G.TitleScene(app), 100)
     go("02_chapters", G.ChapterScene(app))
-    go("03_levels", G.LevelScene(app, 4))
+    go("03_levels", G.LevelScene(app, 11))
     go("04_play_flow", play(app, 4, 2, (1, 4)), 30)
     go("05_play_turn", play(app, 5, 0, tuple(G.level_by_id(5)["sol"][0][:2]), True), 30)
     go("06_play_puzzle", play(app, 32, 1, tuple(G.level_by_id(32)["sol"][1][:2])), 30)
     go("07_play_dense", play(app, 76, 3))
-    go("08_play_final", play(app, 80, 1, tuple(G.level_by_id(80)["sol"][1][:2])), 30)
+    go("08_play_final", play(app, 88, 1, tuple(G.level_by_id(88)["sol"][1][:2])), 30)
     go("09_codex_switch", G.CodexScene(app, 5), 70)
     go("10_codex_lock", G.CodexScene(app, 10), 60)
     go("11_settings", G.SettingsScene(app))
     go("12_win", play(app, 30, 99), 90)
+    ps = play(app, 40)                      # 点拨：第一级只问一句
+    ps.do_hint()
+    go("15_hint", ps, 60)
+    ps = G.PlayScene(app, 80)               # 通关时电光沿关键一步重走
+    for mv in ps.d["sol"]:
+        (ps.turn if len(mv) == 3 else ps.tap)(tuple(mv[:2]))
+    while not (ps.replay and ps.replay.runs[-1][1] and ps.replay.t > ps.replay.end - .75):
+        ps.update(1 / 60.0)
+    go("16_replay", ps)
+    while ps.res_t < 1:
+        ps.update(1 / 60.0)
+    go("17_aha", ps)
     ps = play(app, 30)
     for _ in range(40):                     # 故意乱走，走到死
         legal = ps.level.legal_moves(ps.game.st)

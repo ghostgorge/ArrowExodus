@@ -210,7 +210,9 @@ def bound(lv, g, idea):
 
 
 def study(d):
-    """返回 (关号, 局面数, 随便点的通关率, 要往前想几步, 没绑住的念头)。"""
+    """返回 (关号, 局面数, 盲打通关率, 要往前想几步, 没绑住的念头)。
+
+    盲打 = 只避开"点完当场全盘卡死"的那几支，其余随便点，也就是 k = 0。"""
     lv = Level.from_dict(d)
     want = d.get("idea", [])
     g = Graph(lv, bool(want))
@@ -228,6 +230,6 @@ if __name__ == "__main__":
     rows = study_all([d for d in LEVELS if d.get("kind") == "puzzle"])
     for lid, n, p, k, miss in rows:
         d = next(x for x in LEVELS if x["id"] == lid)
-        print("%3d  想 %d 步  乱点 %6.2f%%  局面 %6d  %s  %s%s" % (
+        print("%3d  想 %d 步  盲打 %7.3f%%  局面 %6d  %s  %s%s" % (
             lid, k, p * 100, n, d["name"][0], " ".join(d.get("idea", [])),
             "  !! 没绑住 %s" % miss if miss else ""))

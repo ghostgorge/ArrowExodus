@@ -511,7 +511,9 @@ class PlayScene(Scene):
         cx, cy = self.view.area.center
         if res == "win":
             y = cy + 92
-            self.over.add(W.Button((cx - 204, y, 168, 52), W.T("下一关", "Next"),
+            last = self.d["id"] == S.TOTAL_LEVELS
+            self.over.add(W.Button((cx - 204, y, 168, 52), W.T("完结", "The end")
+                                   if last else W.T("下一关", "Next"),
                                    self.next_level, style="primary"))
             self.over.add(W.Button((cx - 24, y, 108, 52), W.T("重玩", "Replay"),
                                    self.do_retry))
@@ -1502,7 +1504,7 @@ def selftest():
     try:
         app = App()
         for sc in (TitleScene(app), ChapterScene(app), LevelScene(app, 1),
-                   PlayScene(app, 1), PlayScene(app, 80), CodexScene(app, 5),
+                   PlayScene(app, 1), PlayScene(app, 88), CodexScene(app, 5),
                    SettingsScene(app)):
             sc.update(0.016)
             sc.draw(surf)
