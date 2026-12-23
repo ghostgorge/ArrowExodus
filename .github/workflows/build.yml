@@ -51,14 +51,23 @@ jobs:
           sudo apt-get install -y -qq autoconf automake libtool libtool-bin pkg-config zip unzip cmake libffi-dev libssl-dev
           pip install -q "python-for-android==2024.1.21" "cython<3" "setuptools<70"
           yes | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --install "ndk;25.2.9519653" "platforms;android-33" "build-tools;34.0.0" > /dev/null
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: p4a
         with:
           path: ~/.local/share/python-for-android
           key: p4a-${{ hashFiles('android/recipes/**', 'android/build.sh') }}
       - name: apk
         run: bash android/build.sh
+      # 编译要二十分钟：编完就存，后面的检查没过也不用重编
+      - uses: actions/cache/save@v4
+        if: steps.p4a.outputs.cache-hit != 'true'
+        with:
+          path: ~/.local/share/python-for-android
+          key: ${{ steps.p4a.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with: {name: android, path: dist/ArrowExodus.apk}
+      - name: symbols
+        run: python android/symbols.py dist/ArrowExodus.apk "$ANDROID_SDK_ROOT/ndk/25.2.9519653"
 
   # 在安卓模拟器里装上、打开、点几下，确认没有闪退，并留下截图
   android-smoke:

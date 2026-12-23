@@ -25,5 +25,4 @@ p4a apk --private "$app" --package org.ghostgorge.arrowexodus \
     --presplash-color "#141826" \
     --android-api 33 --ndk-api 21 "${args[@]}"
 mv ./*.apk dist/ArrowExodus.apk
-python android/symbols.py dist/ArrowExodus.apk "$ANDROIDNDK"
 ls -la dist

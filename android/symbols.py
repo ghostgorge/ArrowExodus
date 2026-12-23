@@ -7,7 +7,6 @@
 手机却是 arm64，所以三种架构都在这里静态核对一遍。
 """
 import glob
-import io
 import os
 import subprocess
 import sys
@@ -44,16 +43,21 @@ def main(apk, ndk):
         zipfile.ZipFile(apk).extractall(tmp)
         for abi in sorted(os.listdir(os.path.join(tmp, "lib"))):
             root = os.path.join(tmp, "lib", abi)
-            bundle = os.path.join(root, "libpybundle.so")      # 其实是个 tar.gz
-            with open(bundle, "rb") as f:
-                tarfile.open(fileobj=io.BytesIO(f.read())).extractall(
-                    os.path.join(root, "bundle"))
+            # libpybundle.so 其实是个 tar.gz。里面的目录没有 x 权限，整包解开会进不去，
+            # 所以只把要查的文件单独读出来
+            bundle = os.path.join(root, "libpybundle.so")
+            mods = []
+            with tarfile.open(bundle) as tar:
+                for m in tar:
+                    if m.isfile() and "/pygame/" in m.name and m.name.endswith(".so"):
+                        mods.append(os.path.join(tmp, "%s-%d-%s" % (
+                            abi, len(mods), os.path.basename(m.name))))
+                        with open(mods[-1], "wb") as f:
+                            f.write(tar.extractfile(m).read())
             os.remove(bundle)
             shared = glob.glob(root + "/*.so") + glob.glob(
                 os.path.join(sysroot, TRIPLE[abi], "21", "*.so"))
             have = set().union(*(symbols(nm, p)[0] for p in shared))
-            mods = [p for p in glob.glob(root + "/bundle/**/*.so", recursive=True)
-                    if "/pygame/" in p]
             miss = {}
             for p in mods:
                 own, need = symbols(nm, p)
