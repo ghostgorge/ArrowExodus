@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 挖孔屏：画面一直铺到屏幕边缘。游戏两侧只有天空，被摄像头挡住也不碍事 -->
+<resources>
+    <style name="Game" parent="@android:style/Theme.NoTitleBar" />
+    <style name="Game.Fullscreen" parent="@android:style/Theme.NoTitleBar.Fullscreen">
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>

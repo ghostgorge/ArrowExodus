@@ -35,11 +35,17 @@ def diff(a, b):
 
 
 def content(surf):
-    """去掉挖孔屏两侧的黑边。"""
-    s = pygame.transform.smoothscale(surf.convert(24), (surf.get_width(), 40))
-    lit = [x for x in range(s.get_width())
-           if max(max(s.get_at((x, y))[:3]) for y in range(40)) > 12]
-    return surf.subsurface((lit[0], 0, lit[-1] - lit[0] + 1, surf.get_height()))
+    """去掉四周的黑边。"""
+    w, h = surf.get_size()
+
+    def lit(size, at):
+        s = pygame.transform.smoothscale(surf.convert(24), size)
+        n = [i for i in range(max(size)) if max(
+            max(s.get_at(at(i, j))[:3]) for j in range(min(size))) > 12]
+        return n[0], n[-1] - n[0] + 1
+    x, cw = lit((w, 40), lambda i, j: (i, j))
+    y, ch = lit((40, h), lambda i, j: (j, i))
+    return surf.subsurface((x, y, cw, ch))
 
 
 def references(size):
@@ -84,10 +90,12 @@ def main(folder):
         best = min(d, key=d.get)
         if best in ("play", "nudge"):
             best = min(("play", "nudge"), key=lambda k: diff(card, refs[k][1]))
-        ok = best == want and d[want] < 12
+        fills = img.get_width() * img.get_height() > .97 * full.get_width() * full.get_height()
+        ok = best == want and d[want] < 12 and fills
         bad += not ok
-        print("%s %-11s 屏幕 %s 画面 %s  应是 %s，最像 %s  色差 %s" % (
-            "PASS" if ok else "FAIL", name, full.get_size(), img.get_size(), want, best,
+        print("%s %-11s 屏幕 %s 画面 %s%s  应是 %s，最像 %s  色差 %s" % (
+            "PASS" if ok else "FAIL", name, full.get_size(), img.get_size(),
+            "" if fills else "（没铺满）", want, best,
             " ".join("%s=%.1f" % kv for kv in d.items())))
     return bad
 

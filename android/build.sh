@@ -22,7 +22,9 @@ p4a apk --private "$app" --package org.ghostgorge.arrowexodus \
     --manifest-orientation sensorLandscape \
     --icon "$PWD/android/icon.png" --presplash "$PWD/android/presplash.png" \
     --icon-fg "$PWD/android/icon-fg.png" --icon-bg "$PWD/android/icon-bg.png" \
-    --presplash-color "#141826" \
+    --presplash-color "#141826" --android-apptheme "@style/Game" \
+    --resource "$PWD/android/res/values/theme.xml:values/theme.xml" \
+    --resource "$PWD/android/res/values-v28/theme.xml:values-v28/theme.xml" \
     --android-api 33 --ndk-api 21 "${args[@]}"
 mv ./*.apk dist/ArrowExodus.apk
 ls -la dist
