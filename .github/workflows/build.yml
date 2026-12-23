@@ -58,7 +58,6 @@ jobs:
           key: p4a-${{ hashFiles('android/recipes/**') }}-${{ hashFiles('android/build.sh') }}
           restore-keys: |
             p4a-${{ hashFiles('android/recipes/**') }}-
-            p4a-
       - name: apk
         run: bash android/build.sh
       # 编译要二十分钟：编完就存，后面的检查没过也不用重编
