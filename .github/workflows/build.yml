@@ -1,7 +1,7 @@
 name: build
 
 # 每次推送到工作分支：打 exe 和 apk，各自真的跑一遍。
-# 推送 v* 标签：两边都通过之后，把它们一起发布到 release。
+# 推送 v* 标签，或在网页上发布一个 v* 的 release：两边都通过之后，把文件挂上去。
 on:
   push:
     branches: ["claude/**"]
@@ -116,5 +116,12 @@ jobs:
           grep -q "VERSION = \"${TAG#v}\"" core/settings.py
           ls -la dist
           (cd dist && sha256sum ArrowExodus.exe ArrowExodus.apk | tee SHA256SUMS.txt)
-          gh release create "$TAG" dist/ArrowExodus.exe dist/ArrowExodus.apk dist/SHA256SUMS.txt \
-            --title "离阵 Arrow Exodus $TAG" --notes-file docs/release-notes.md --latest
+          # 在网页上点出来的 release 已经存在，补上说明和文件；只推了标签就新建一个
+          args=(--title "离阵 Arrow Exodus $TAG" --notes-file docs/release-notes.md --latest)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" "${args[@]}"
+          else
+            gh release create "$TAG" "${args[@]}"
+          fi
+          gh release upload "$TAG" --clobber \
+            dist/ArrowExodus.exe dist/ArrowExodus.apk dist/SHA256SUMS.txt
