@@ -1,6 +1,8 @@
 """pygame 2.6.1 的 python-for-android 配方。
 
-p4a 自带的配方停在 2.1.0，编不过 Python 3.11。这里换成 PyPI 的正式源码包，其余照旧。
+p4a 自带的配方停在 2.1.0，编不过 Python 3.11。这里换成 PyPI 的正式源码包。
+官方的安卓模块清单漏了两个 SIMD 源文件：编得过，但 x86_64 和 arm64 上一打开就闪退，
+这里照桌面版的清单补上。
 """
 from os.path import join
 
@@ -26,6 +28,11 @@ class PygameRecipe(CompiledComponentsPythonRecipe):
         with current_directory(self.get_build_dir(arch.arch)):
             with open(join("buildconfig", "Setup.Android.SDL2.in")) as f:
                 template = f.read()
+            old = "surface src_c/surface.c"
+            assert old in template
+            template = template.replace(
+                old, "surface src_c/simd_blitters_sse2.c src_c/simd_blitters_avx2.c "
+                     "src_c/surface.c")
             png = self.get_recipe("png", self.ctx).get_build_dir(arch.arch)
             jpeg = self.get_recipe("jpeg", self.ctx).get_build_dir(arch.arch)
 
